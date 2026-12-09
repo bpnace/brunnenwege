@@ -16,13 +16,32 @@ const number = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 0 });
 const walkById: Record<string, Walk> = walking.blocks;
 const blocks = district.blocks.map(block => ({ ...block, walk: walkById[block.id] }));
 const neighborhoods = [...new Set(blocks.map(block => block.name))].sort((a,b) => a.localeCompare(b,"de"));
-const blockOptions = neighborhoods.map(name => <optgroup key={name} label={name}>
-  {blocks.filter(block => block.name === name).map(block =>
-    <option key={block.id} value={block.id}>{block.walk.originStreet || name} · {block.id}</option>)}
-</optgroup>);
+const blockOptions = neighborhoods.map(name => {
+  const groupedBlocks = blocks.filter(block => block.name === name);
+  const streetCounts = new Map<string, number>();
+  for (const { walk } of groupedBlocks) {
+    streetCounts.set(walk.originStreet, (streetCounts.get(walk.originStreet) ?? 0) + 1);
+  }
+  const streetPositions = new Map<string, number>();
+  return <optgroup key={name} label={name}>
+    {groupedBlocks.map(block => {
+      const { originStreet } = block.walk;
+      const code = block.id.split(".").pop();
+      const position = (streetPositions.get(originStreet) ?? 0) + 1;
+      streetPositions.set(originStreet, position);
+      const total = streetCounts.get(originStreet) ?? 1;
+      const label = originStreet ? `${originStreet}${total > 1 ? ` (${position}/${total})` : ""}` : `Block ${code}`;
+      return <option key={block.id} value={block.id} title={`Block ${code}`}>{label}</option>;
+    })}
+  </optgroup>;
+});
 const rankings = {
   walk: blocks.slice().sort((a, b) => b.walk.mExact - a.walk.mExact),
   air: blocks.slice().sort((a, b) => b.distance - a.distance),
+};
+const rankedBlockIds = {
+  walk: rankings.walk.map(block => block.id),
+  air: rankings.air.map(block => block.id),
 };
 const gaps = {
   walk: blocks.filter(block => block.walk.mExact > 500).length,
@@ -63,13 +82,19 @@ export default function Atlas({ children }: { children: ReactNode }) {
   const [scenarioIndex, setScenarioIndex] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const ranking = rankings[mode];
-  const selected = blocks.find(block => block.id === selectedId) ?? ranking[0];
+  const selectedIndex = Math.max(0, ranking.findIndex(block => block.id === selectedId));
+  const selected = ranking[selectedIndex];
   const site = scenarios[scenarioIndex];
   const distanceType = mode === "walk" ? "Fußweg" : "Luftlinie";
 
   function chooseBlock(id: string) {
     setSelectedId(id);
     setView("routes");
+  }
+
+  function browseRoutes(step: -1 | 1) {
+    const nextBlock = ranking[selectedIndex + step];
+    if (nextBlock) chooseBlock(nextBlock.id);
   }
 
   return (
@@ -100,7 +125,7 @@ export default function Atlas({ children }: { children: ReactNode }) {
                 </button>
               ))}</div>
             </fieldset>
-            {view === "sites" ? (
+            {view === "sites" && (
               <fieldset className="survey-picks">
                 <legend>Standort anzeigen</legend>
                 <div>{scenarios.map((candidate, i) => (
@@ -109,20 +134,36 @@ export default function Atlas({ children }: { children: ReactNode }) {
                   </button>
                 ))}</div>
               </fieldset>
-            ) : (
-              <div className="survey-selected">
-                <label htmlFor="block-choice">Wohnblock auswählen</label>
-                <select id="block-choice" value={selected.id} onChange={event => chooseBlock(event.target.value)}>{blockOptions}</select>
-                <div aria-live="polite" aria-atomic="true">
-                  <strong>{number.format(routeDistance(selected, mode))} m</strong>
-                  <p>{selected.walk.originStreet || selected.name} in {selected.name}. Nächster Brunnen am Standort {mode === "walk" ? selected.walk.fountain : selected.fountain}.</p>
-                </div>
-              </div>
             )}
           </div>
         </aside>
         <div className="survey-map" id="district-map" ref={mapRegion} tabIndex={-1} role="region" aria-label="Kartenausschnitt">
-          <MapView mode={mode} scenarioIndex={scenarioIndex} selectedBlockId={view === "routes" ? selected.id : null} onSelectBlock={chooseBlock} />
+          {view === "routes" && (
+            <div className="survey-selected">
+              <div className="survey-route-reading" aria-live="polite" aria-atomic="true">
+                <div className="survey-route-measure">
+                  <span>{distanceType} · Rang {selectedIndex + 1} von {ranking.length}</span>
+                  <strong>{number.format(routeDistance(selected, mode))} m</strong>
+                </div>
+                <div className="survey-route-endpoints">
+                  <p><b>Start</b> {selected.walk.originStreet ? `${selected.walk.originStreet} · ${selected.name}` : selected.name}</p>
+                  <p><b>Brunnen</b> {mode === "walk" ? selected.walk.fountain : selected.fountain}</p>
+                </div>
+              </div>
+              <div className="survey-route-controls">
+                <div className="survey-route-steps" role="group" aria-label="Nach Entfernung sortierte Strecken">
+                  <button type="button" aria-label="Zurück zur vorherigen Strecke" aria-disabled={selectedIndex === 0} onClick={() => browseRoutes(-1)}><span aria-hidden="true">←</span> Zurück</button>
+                  <button type="button" aria-label="Weiter zur nächsten Strecke" aria-disabled={selectedIndex === ranking.length - 1} onClick={() => browseRoutes(1)}>Weiter <span aria-hidden="true">→</span></button>
+                </div>
+                <div>
+                  <label htmlFor="block-choice">Wohnblock auswählen</label>
+                  <select id="block-choice" value={selected.id} onChange={event => chooseBlock(event.target.value)}>{blockOptions}</select>
+                </div>
+              </div>
+            </div>
+          )}
+          <MapView mode={mode} scenarioIndex={scenarioIndex} selectedBlockId={view === "routes" ? selected.id : null} rankedBlockIds={rankedBlockIds[mode]} onSelectBlock={chooseBlock} />
+          {view === "routes" && <a className="survey-download" href="#route-ranking">{mode === "walk" ? "Zu den 15 längsten Wegen" : "Zu den 15 größten Abständen"}</a>}
         </div>
       </section>
 
@@ -148,7 +189,7 @@ export default function Atlas({ children }: { children: ReactNode }) {
           </div>
         </section>
       ) : (
-        <section className="survey-results" aria-labelledby="results-title">
+        <section className="survey-results" id="route-ranking" tabIndex={-1} aria-labelledby="results-title">
           <div className="survey-results-intro">
             <h2 id="results-title">{mode === "walk" ? "Die längsten Wege" : "Die größten Abstände"}</h2>
             <p>Die 15 Blöcke mit der größten Entfernung zum nächsten Brunnen. Wähle eine Zeile, um die Strecke auf der Karte zu sehen.</p>
@@ -159,7 +200,7 @@ export default function Atlas({ children }: { children: ReactNode }) {
                 <button type="button" aria-pressed={block.id === selected.id} aria-controls="district-map" onClick={() => {
                   chooseBlock(block.id);
                   mapRegion.current?.focus({ preventScroll: true });
-                  mapRegion.current?.scrollIntoView({ block: "nearest" });
+                  mapRegion.current?.scrollIntoView({ block: "start" });
                 }}>
                   <span className="survey-rank">{String(i + 1).padStart(2, "0")}</span>
                   <span><strong>{block.walk.originStreet || block.name}</strong><small>{block.name} · Block {block.id.split(".").pop()}</small></span>

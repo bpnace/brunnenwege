@@ -41,8 +41,88 @@ test("Kartenblöcke sind mit der Tastatur erreichbar und Zoom lässt sich zurüc
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Längste Wege", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(blocks.first()).toHaveClass(/is-selected/);
+  await page.keyboard.press("Home");
+  await expect(page.locator(".survey-selected")).toContainText("Rang 1 von 485");
   await page.keyboard.press("ArrowRight");
-  await expect(blocks.nth(1)).toHaveClass(/is-selected/);
+  await expect(page.locator(".survey-selected")).toContainText("Rang 2 von 485");
+  await expect(map.locator(".is-selected")).toBeFocused();
+});
+
+test("Streckenwechsel zeigt den ganzen Weg und hält die Rangfolge direkt an der Karte", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Längste Wege", exact: true }).click();
+  const map = page.locator("svg.atlas-map__svg");
+  const route = map.locator(".atlas-map__route");
+  const next = page.getByRole("button", { name: "Weiter zur nächsten Strecke" });
+  const previous = page.getByRole("button", { name: "Zurück zur vorherigen Strecke" });
+  const choice = page.getByRole("combobox", { name: "Wohnblock auswählen" });
+  await expect(page.locator(".survey-selected")).toContainText("1.459 m");
+  await expect(previous).toBeDisabled();
+  const firstView = await map.getAttribute("viewBox");
+  const firstId = await choice.inputValue();
+  await next.focus();
+  await page.keyboard.press("Enter");
+  await expect(next).toBeFocused();
+  await expect(page.locator(".survey-selected")).toContainText("1.441 m");
+  await expect(choice).not.toHaveValue(firstId);
+  await expect(map).not.toHaveAttribute("viewBox", firstView!);
+
+  const wholeRouteVisible = () => route.evaluate(node => {
+    const line = node as unknown as SVGPathElement;
+    const box = line.getBBox();
+    const view = line.ownerSVGElement!.viewBox.baseVal;
+    return box.x > view.x && box.y > view.y &&
+      box.x + box.width < view.x + view.width && box.y + box.height < view.y + view.height;
+  });
+  await expect.poll(wholeRouteVisible).toBe(true);
+  await expect(map.locator("circle.atlas-map__route-start")).toBeVisible();
+  await expect(map.locator("rect.atlas-map__route-destination")).toBeVisible();
+  await expect(route).toHaveCSS("stroke-dasharray", "none");
+
+  await page.getByRole("button", { name: "Karte vergrößern" }).click();
+  await page.getByRole("button", { name: "Ganze Strecke" }).click();
+  await expect.poll(wholeRouteVisible).toBe(true);
+  const secondId = await choice.inputValue();
+  await page.getByRole("button", { name: "Luftlinie", exact: true }).click();
+  await expect(choice).toHaveValue(secondId);
+  const casing = map.locator(".atlas-map__route-casing");
+  await expect(route).toHaveCSS("stroke-dasharray", "8px, 7px");
+  await expect(casing).toHaveCSS("stroke-dasharray", "8px, 7px");
+  await expect.poll(wholeRouteVisible).toBe(true);
+
+  await page.getByRole("link", { name: "Zu den 15 größten Abständen" }).click();
+  await expect(page.locator("#route-ranking")).toBeFocused();
+  await page.locator(".survey-ranks button").first().click();
+  await expect(page.locator("#district-map")).toBeFocused();
+  await expect(page.locator(".survey-selected")).toContainText("Rang 1 von 485");
+});
+
+test("Ein senkrechter Wisch über der vergrößerten Route scrollt nur die Seite", async ({ browser, browserName, baseURL }) => {
+  test.skip(browserName !== "chromium", "Die Toucheingabe nutzt Chromiums DevTools-Protokoll.");
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" });
+  try {
+    const page = await context.newPage();
+    await page.goto("/");
+    await page.getByRole("button", { name: "Längste Wege", exact: true }).tap();
+    const map = page.locator("svg.atlas-map__svg");
+    await map.scrollIntoViewIfNeeded();
+    const box = (await map.boundingBox())!;
+    const initialView = await map.getAttribute("viewBox");
+    const initialScroll = await page.evaluate(() => scrollY);
+    const touch = await context.newCDPSession(page);
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height * 0.7;
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (let step = 1; step <= 8; step++) {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - 12 * step }] });
+    }
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(initialScroll + 20);
+    await expect(map).toHaveAttribute("viewBox", initialView!);
+  } finally {
+    await context.close();
+  }
 });
 
 test("Scrollen über der Karte bewegt die Seite, modifiziertes Scrollen zoomt fein", async ({ page }) => {

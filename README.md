@@ -8,7 +8,9 @@ Eine eigenständige Karte für Friedrichshain-Kreuzberg. Sie vergleicht Fußwege
 
 ## Stand
 
-Brunnenwege ist ein Prototyp für die Standortvorauswahl. Die Anwendung, der statische Export und die mitgelieferten Daten entsprechen Version 0.1.0.
+Brunnenwege ist ein Prototyp für die Standortvorauswahl. Die Anwendung und der statische Export entsprechen Version 0.1.1. Die mitgelieferten Geodaten haben denselben Stand wie in Version 0.1.0.
+
+Version 0.1.1 hebt Fußwege deutlicher hervor, zeigt beim Wechsel die ganze Strecke und bietet eine direkte Navigation durch die Rangfolge.
 
 ## Schnellstart
 

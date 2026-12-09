@@ -38,6 +38,7 @@ export interface MapViewProps {
   mode: MapMode;
   scenarioIndex: number;
   selectedBlockId: string | null;
+  rankedBlockIds: readonly string[];
   onSelectBlock: (id: string) => void;
   data?: AtlasData;
 }
@@ -182,6 +183,21 @@ function clampView(next: ViewBox, base: ViewBox): ViewBox {
   };
 }
 
+function viewForRoute(points: MapPoint[], base: ViewBox): ViewBox {
+  const xs = points.map(([x]) => x);
+  const ys = points.map(([, y]) => y);
+  const left = Math.min(...xs);
+  const right = Math.max(...xs);
+  const top = Math.min(...ys);
+  const bottom = Math.max(...ys);
+  const ratio = base.width / base.height;
+  const span = Math.max(right - left, (bottom - top) * ratio);
+  const padding = Math.max(34, span * 0.16);
+  const width = Math.max(MIN_VIEW_WIDTH, Math.min(base.width, span + 2 * padding));
+  const height = width / ratio;
+  return clampView({ x: (left + right - width) / 2, y: (top + bottom - height) / 2, width, height }, base);
+}
+
 function zoomView(current: ViewBox, factor: number, anchor: MapPoint | undefined, base: ViewBox): ViewBox {
   const focus = anchor ?? [current.x + current.width / 2, current.y + current.height / 2];
   const width = Math.max(MIN_VIEW_WIDTH, Math.min(base.width, current.width * factor));
@@ -227,6 +243,7 @@ export default function MapView({
   mode,
   scenarioIndex,
   selectedBlockId,
+  rankedBlockIds,
   onSelectBlock,
   data = ATLAS_DATA,
 }: MapViewProps) {
@@ -242,8 +259,9 @@ export default function MapView({
       d={pathForLine(line.path, bounds)} className="atlas-map__waterway" />)}
   </>, [bounds, data.water]);
   const baseView = useBaseView();
+  const routeKey = selectedBlockId ? `${mode}:${selectedBlockId}` : null;
   const [view, setView] = useState<ViewBox>(baseView);
-  const [previousSelection, setPreviousSelection] = useState<string | null>(selectedBlockId);
+  const [previousRouteKey, setPreviousRouteKey] = useState<string | null>(null);
   const viewRef = useRef<ViewBox>(baseView);
   const zoomAnimation = useRef<{
     frame: number;
@@ -280,19 +298,6 @@ export default function MapView({
     if (zoomAnimation.current) cancelAnimationFrame(zoomAnimation.current.frame);
     zoomAnimation.current = null;
   }, []);
-  if (selectedBlockId !== previousSelection) {
-    setPreviousSelection(selectedBlockId);
-    if (selectedBlock) {
-      const [centerX, centerY] = project([selectedBlock.x, selectedBlock.y], bounds);
-      setView(clampView({
-        ...view,
-        x: centerX - view.width / 2,
-        y: centerY - view.height / 2,
-      }, baseView));
-    } else {
-      setView(baseView);
-    }
-  }
   const focusedView = view;
 
   useEffect(() => {
@@ -300,7 +305,7 @@ export default function MapView({
   }, [view]);
   useEffect(() => {
     cancelZoomAnimation();
-  }, [cancelZoomAnimation, selectedBlockId]);
+  }, [cancelZoomAnimation, routeKey]);
 
 
   const fountains = useMemo(() => {
@@ -317,6 +322,21 @@ export default function MapView({
     const walkingName = data.walking[block.id]?.fountain;
     return fountainByName.get(mode === "walk" ? walkingName ?? block.fountain : block.fountain) ?? fountainByName.get(block.fountain);
   }, [data.walking, fountainByName, mode]);
+
+  const selectedFountain = selectedBlock ? getFountain(selectedBlock) : undefined;
+  const selectedWalking = selectedBlock ? data.walking[selectedBlock.id] : undefined;
+  const routePoints = useMemo<MapPoint[]>(() => {
+    if (mode === "walk") return selectedWalking?.path ?? [];
+    if (!selectedBlock || !selectedFountain) return [];
+    return [[selectedBlock.x, selectedBlock.y], [selectedFountain.x, selectedFountain.y]];
+  }, [mode, selectedBlock, selectedFountain, selectedWalking]);
+  const routeView = useMemo(() => routePoints.length > 1
+    ? viewForRoute(routePoints.map(point => project(point, bounds)), baseView)
+    : baseView, [baseView, bounds, routePoints]);
+  if (routeKey !== previousRouteKey) {
+    setPreviousRouteKey(routeKey);
+    setView(routeView);
+  }
 
   const animateView = useCallback((target: ViewBox) => {
     if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -353,6 +373,10 @@ export default function MapView({
     cancelZoomAnimation();
     setMapView(baseView);
   }, [baseView, cancelZoomAnimation, setMapView]);
+  function showRoute() {
+    cancelZoomAnimation();
+    setMapView(routeView);
+  }
   const zoom = useCallback((factor: number, anchor?: MapPoint) => {
     const current = zoomAnimation.current?.to ?? viewRef.current;
     animateView(zoomView(current, factor, anchor, baseView));
@@ -376,14 +400,21 @@ export default function MapView({
   const onPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
     const start = drag.current;
     if (!start || start.pointerId !== event.pointerId) return;
+    const touch = event.pointerType === "touch";
+    const screenX = event.clientX - start.x;
+    const screenY = event.clientY - start.y;
+    if (!start.moved && Math.hypot(screenX, screenY) < 6) return;
+    if (!start.moved && touch && Math.abs(screenY) >= Math.abs(screenX)) {
+      drag.current = null;
+      return;
+    }
     const transform = event.currentTarget.getScreenCTM();
     if (!transform) return;
     const inverse = transform.inverse();
     const origin = new DOMPoint(start.x, start.y).matrixTransform(inverse);
     const pointer = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
     const dx = pointer.x - origin.x;
-    const dy = pointer.y - origin.y;
-    if (!start.moved && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6) return;
+    const dy = touch ? 0 : pointer.y - origin.y;
     if (!start.moved) {
       start.moved = true;
       suppressClick.current = true;
@@ -434,27 +465,28 @@ export default function MapView({
     onSelectBlock(id);
   };
 
-  const onBlockKeyDown = (event: ReactKeyboardEvent<SVGPathElement>, index: number) => {
+  const onBlockKeyDown = (event: ReactKeyboardEvent<SVGPathElement>, id: string) => {
     const key = event.key;
     if (key === "Enter" || key === " ") {
       event.preventDefault();
-      onSelectBlock(data.blocks[index].id);
+      onSelectBlock(id);
       return;
     }
     if (!["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"].includes(key)) return;
     event.preventDefault();
-    const next = key === "Home" ? 0 : key === "End" ? data.blocks.length - 1 : Math.max(0, Math.min(data.blocks.length - 1, index + (key === "ArrowRight" || key === "ArrowDown" ? 1 : -1)));
-    onSelectBlock(data.blocks[next].id);
-    document.getElementById(`atlas-block-${data.blocks[next].id}`)?.focus();
+    const index = rankedBlockIds.indexOf(id);
+    const adjacent = index + (key === "ArrowRight" || key === "ArrowDown" ? 1 : -1);
+    const next = key === "Home" ? 0 : key === "End" ? rankedBlockIds.length - 1
+      : Math.max(0, Math.min(rankedBlockIds.length - 1, adjacent));
+    const nextId = rankedBlockIds[next];
+    onSelectBlock(nextId);
+    document.getElementById(`atlas-block-${nextId}`)?.focus({ preventScroll: true });
   };
 
-  const selectedWalking = selectedBlock ? data.walking[selectedBlock.id] : undefined;
-  const selectedFountain = selectedBlock ? getFountain(selectedBlock) : undefined;
-  const selectedRoute = selectedBlock && mode === "walk" && selectedWalking?.path?.length
-    ? pathForLine(selectedWalking.path, bounds)
-    : selectedBlock && selectedFountain
-      ? pathForLine([[selectedBlock.x, selectedBlock.y], [selectedFountain.x, selectedFountain.y]], bounds)
-      : "";
+  const selectedRoute = routePoints.length > 1 ? pathForLine(routePoints, bounds) : "";
+  const start = selectedRoute ? project(routePoints[0], bounds) : undefined;
+  const end = selectedRoute ? project(routePoints[routePoints.length - 1], bounds) : undefined;
+  const nearbyEnds = start && end && Math.hypot(end[0] - start[0], end[1] - start[1]) < 14 * unit;
   const locationNames = ["Viktoriapark", "Wrangelkiez", "Hausburgviertel", "Stralauer Halbinsel"];
   const locations = locationNames.flatMap((name) => {
     const matches = data.blocks.filter((block) => block.name === name);
@@ -472,18 +504,18 @@ export default function MapView({
   const scalePixels = scaleMeters * bounds.scale * pixelsPerUnit;
   const scenarioPoint = scenario ? project([scenario.x, scenario.y], bounds) : undefined;
   const scenarioCallout = scenarioPoint ? calloutFor(scenarioPoint, `+${formatPeople(scenario?.gainResidents)} Menschen`, view, unit) : undefined;
-  const selectedPoint = selectedBlock ? project([selectedBlock.x, selectedBlock.y], bounds) : undefined;
-  const selectedCallout = selectedBlock && selectedPoint ? calloutFor(selectedPoint, formatMeters(distanceFor(selectedBlock, mode, data)), view, unit) : undefined;
-  const callout = selectedBlockId ? selectedCallout : scenarioCallout;
+  const callout = selectedBlockId ? undefined : scenarioCallout;
   const aerialTopLeft = project([AERIAL_BBOX.minX, AERIAL_BBOX.maxY], bounds);
   const aerialBottomRight = project([AERIAL_BBOX.maxX, AERIAL_BBOX.minY], bounds);
   const aerialWidth = aerialBottomRight[0] - aerialTopLeft[0];
   const aerialHeight = aerialBottomRight[1] - aerialTopLeft[1];
 
   return (
-    <section className={aerialEnabled ? "atlas-map atlas-map--mosaic" : "atlas-map"} aria-label={`Karte ${data.district}`}>
+    <section className={`atlas-map${aerialEnabled ? " atlas-map--mosaic" : ""}${selectedRoute ? " atlas-map--route" : ""}`} aria-label={`Karte ${data.district}`}>
       <div className="atlas-map__toolbar">
-        <span className="atlas-map__eyebrow">{mode === "walk" ? "Fußweg" : "Luftlinie"}</span>
+        {selectedRoute
+          ? <button type="button" className="atlas-map__layer-toggle" onClick={showRoute}>Ganze Strecke</button>
+          : <span className="atlas-map__eyebrow">{mode === "walk" ? "Fußweg" : "Luftlinie"}</span>}
         <div className="atlas-map__controls" role="group" aria-label="Kartenansicht" title="Kartenzoom mit + und − oder mit Strg/⌘ und Scrollen">
           <button type="button" className={`atlas-map__layer-toggle${aerialEnabled ? " is-active" : ""}`} aria-pressed={aerialEnabled} onClick={() => setAerialEnabled((enabled) => !enabled)}>Luftbild</button>
           <button type="button" className="atlas-map__control" onClick={() => zoom(0.74)} aria-label="Karte vergrößern">+</button>
@@ -491,7 +523,7 @@ export default function MapView({
           <button type="button" className="atlas-map__control" onClick={reset} aria-label="Kartenausschnitt zurücksetzen">↺</button>
         </div>
       </div>
-      <div className="atlas-map__canvas" data-zoomed={view.width < baseView.width}>
+      <div className="atlas-map__canvas">
         <span className="atlas-map__north" aria-hidden="true">N ↑</span>
         {viewport && <span className="atlas-map__meter">
           <i style={{ width: scalePixels }} />{scaleMeters} m
@@ -508,14 +540,14 @@ export default function MapView({
           onPointerCancel={onPointerUp}
         >
           <title id="atlas-map-title">{`Trinkbrunnen und Fußweg-Lücken in ${data.district}`}</title>
-          <desc id="atlas-map-description">Blockflächen sind nach Entfernung eingefärbt. Rote Markierungen zeigen den gewählten neuen Standort und die ausgewählten Wege.</desc>
+          <desc id="atlas-map-description">Blockflächen zeigen die Entfernung zum nächsten Brunnen. Bei einem gewählten Block markiert der Kreis den Start und das Quadrat den Brunnen. Durchgezogene Linien zeigen Fußwege, gestrichelte Linien die Luftlinie. Mit den Pfeiltasten wechselst du zwischen Blöcken nach Entfernung.</desc>
           <defs>
             <clipPath id="atlas-aerial-windows">
               {aerialWindows.map(cell => <rect key={cell.x + "/" + cell.y} {...cell} width={tileSize} height={tileSize} />)}
             </clipPath>
-            <pattern id="atlas-long-gap" width="7" height="7" patternUnits="userSpaceOnUse">
+            <pattern id="atlas-long-gap" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform={selectedRoute ? `scale(${unit})` : undefined}>
               <rect width="7" height="7" fill="#303030" />
-              <path d="M1 6L5 2" stroke="#aaa" strokeWidth="1.25" />
+              <path d="M1 6L5 2" stroke={selectedRoute ? "#777" : "#aaa"} strokeWidth="1.25" />
             </pattern>
             <pattern id="atlas-benefit-hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(12)">
               <path d="M0 0V7" className="atlas-map__hatch" />
@@ -557,7 +589,7 @@ export default function MapView({
                   aria-pressed={selected}
                   aria-label={`${block.name}, Block ${block.id}, ${formatMeters(distance)} zum nächsten Brunnen`}
                   onClick={() => onBlockClick(block.id)}
-                  onKeyDown={(event) => onBlockKeyDown(event, index)}
+                  onKeyDown={(event) => onBlockKeyDown(event, block.id)}
                 />
               );
             })}
@@ -572,20 +604,39 @@ export default function MapView({
           )}
           <g className="atlas-map__fountains" role="group" aria-label="Bestehende Trinkbrunnen">
             {fountains.map((fountain) => {
+              if (selectedRoute && fountain.id === selectedFountain?.id) return null;
               const [cx, cy] = project([fountain.x, fountain.y], bounds);
-              return <circle key={fountain.id} cx={cx} cy={cy} r="5" className="atlas-map__fountain"><title>{fountain.name}</title></circle>;
+              return <circle key={fountain.id} cx={cx} cy={cy} r={selectedRoute ? 4 * unit : 5} className="atlas-map__fountain"><title>{fountain.name}</title></circle>;
             })}
           </g>
-          {selectedRoute && <path d={selectedRoute} className="atlas-map__route-casing" aria-hidden="true" />}
-          {selectedRoute && <path d={selectedRoute} className={`atlas-map__route atlas-map__route--${mode}`} role="img" aria-label={`${mode === "walk" ? "Fußweg" : "Luftlinie"} zum nächsten Brunnen`} />}
           <g className="atlas-map__labels" role="group" aria-label="Ortsnamen">
-            {locations.filter(({ name }) => !compact || ["Viktoriapark", "Stralauer Halbinsel"].includes(name)).map(({ name, point }) =>
-              <text key={name} x={point[0]} y={point[1] + 12 * unit} style={{ fontSize: 12 * unit, strokeWidth: 3 * unit }}
-                textAnchor={compact && name === "Stralauer Halbinsel" ? "end" : "middle"} className="atlas-map__place-label">{name}</text>)}
+            {locations.filter(({ name }) => !compact || ["Viktoriapark", "Stralauer Halbinsel"].includes(name)).map(({ name, point }) => {
+              const halfWidth = name.length * 3.9 * unit;
+              const labelX = point[0];
+              const labelY = point[1] + 12 * unit;
+              const inset = 5 * unit;
+              if (selectedRoute && (labelX < view.x + inset || labelX > view.x + view.width - inset ||
+                labelY < view.y + 13 * unit || labelY > view.y + view.height - inset)) return null;
+              let anchor: "start" | "middle" | "end" = compact && name === "Stralauer Halbinsel" ? "end" : "middle";
+              if (selectedRoute) {
+                anchor = labelX + halfWidth > view.x + view.width - inset ? "end"
+                  : labelX - halfWidth < view.x + inset ? "start" : "middle";
+              }
+              return <text key={name} x={labelX} y={labelY} style={{ fontSize: 12 * unit, strokeWidth: 3 * unit }}
+                textAnchor={anchor} className="atlas-map__place-label">{name}</text>;
+            })}
             {waterLabels.filter(({ name }) => !compact || name === "Spree").map(({ name, point }) =>
               <text key={name} x={point[0]} y={point[1]} style={{ fontSize: 11 * unit, strokeWidth: 3 * unit }}
                 textAnchor="middle" className="atlas-map__water-label">{name}</text>)}
           </g>
+          {start && end && selectedBlock && <g className={`atlas-map__route-group atlas-map__route-group--${mode}`} role="img" aria-label={`${mode === "walk" ? "Fußweg" : "Luftlinie"} zum nächsten Brunnen, ${formatMeters(distanceFor(selectedBlock, mode, data))}`}>
+            <path d={selectedRoute} className="atlas-map__route-casing" />
+            <path d={selectedRoute} className={`atlas-map__route atlas-map__route--${mode}`} />
+            <rect x={end[0] - 6 * unit} y={end[1] - 6 * unit} width={12 * unit} height={12 * unit} className="atlas-map__route-destination" />
+            {nearbyEnds
+              ? <circle cx={end[0]} cy={end[1]} r={2 * unit} className="atlas-map__route-combined" />
+              : <circle cx={start[0]} cy={start[1]} r={5 * unit} className="atlas-map__route-start" />}
+          </g>}
           {callout && <g className="atlas-map__callout" pointerEvents="none">
             <line x1={callout.point[0]} y1={callout.point[1]} x2={callout.anchorX} y2={callout.anchorY} />
             <rect x={callout.x} y={callout.y} width={callout.width} height={callout.height} rx={2 * unit} />
@@ -594,13 +645,21 @@ export default function MapView({
         </svg>
       </div>
       <div className="atlas-map__legend" role="group" aria-label="Kartenerklärung">
+        {selectedRoute && <>
+          <span><i className={`atlas-map__key atlas-map__key--route atlas-map__key--${mode}`} />{mode === "walk" ? "Fußweg" : "Luftlinie"}</span>
+          {nearbyEnds
+            ? <span><i className="atlas-map__key atlas-map__key--combined" />Start und Brunnen liegen dicht beieinander</span>
+            : <>
+                <span><i className="atlas-map__key atlas-map__key--start" />Start am Wohnblock</span>
+                <span><i className="atlas-map__key atlas-map__key--destination" />Brunnen am Ziel</span>
+              </>}
+        </>}
         <span><i className="atlas-map__swatch atlas-map__swatch--near" />Bis 500 m</span>
-        <span><i className="atlas-map__swatch atlas-map__swatch--mid" />500 bis 750 m</span>
+        <span><i className="atlas-map__swatch atlas-map__swatch--mid" />Über 500 bis 750 m</span>
         <span><i className="atlas-map__swatch atlas-map__swatch--far" />Mehr als 750 m</span>
         <span><i className="atlas-map__key atlas-map__key--fountain" />Bestehender Brunnen</span>
         {scenario && !selectedBlockId && <span><i className="atlas-map__key atlas-map__key--candidate" />{scenario.name}</span>}
         {scenario && !selectedBlockId && <span><i className="atlas-map__key atlas-map__key--benefit" />Neu innerhalb von 500 m Fußweg</span>}
-        {selectedBlock && <span><i className={`atlas-map__key atlas-map__key--route atlas-map__key--${mode}`} />{mode === "walk" ? "Fußweg des gewählten Blocks" : "Luftlinie des gewählten Blocks"}</span>}
         {aerialEnabled && <span><i className="atlas-map__key atlas-map__key--aerial" />Luftbildkacheln · Berlin 2025</span>}
       </div>
       <p className="atlas-map__attribution">
