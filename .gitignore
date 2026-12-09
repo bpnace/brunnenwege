@@ -1,0 +1,30 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.DS_Store
+
+# Local work and routing downloads
+audit/
+*.pbf
+*.osm
+*.osm.pbf
+*.inspect.ndjson
+*.log
+
+# Stale local preview
+preview-mobile.png
+
+# Next.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+test-results/
+playwright-report/
+.vercel/
+.env*

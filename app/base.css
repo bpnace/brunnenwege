@@ -1,0 +1,16 @@
+@font-face {
+  font-family: "Barlow Condensed";
+  src: url("/fonts/barlow-condensed-latin-800-normal.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+}
+* { box-sizing: border-box; }
+body { margin: 0; color: #191919; background: #fff; font-family: Arial, Helvetica, sans-serif; }
+button, select { font: inherit; }
+button { color: inherit; }
+:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}

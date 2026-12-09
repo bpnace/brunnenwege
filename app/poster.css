@@ -1,0 +1,150 @@
+.poster-cover {
+  --paper: #f7f7f5;
+  --carbon: #191919;
+  --inner: clamp(22px, 3.3vw, 58px);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  height: clamp(480px, 43vw, 590px);
+  min-height: 30rem;
+  margin-inline: calc(-1 * var(--gutter));
+  color: #141414;
+  background: linear-gradient(to bottom, var(--paper) 0 64%, var(--carbon) 64% 100%);
+}
+.poster-cover__heading {
+  position: absolute;
+  z-index: 3;
+  left: var(--inner);
+  top: clamp(30px, 3.9vw, 65px);
+}
+.poster-cover .poster-cover__heading h1 {
+  margin: 0;
+  font: 500 clamp(4.5rem, 7.35vw, 8.35rem)/.91 "Helvetica Neue", Arial, Helvetica, sans-serif;
+  letter-spacing: -.06em;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 2px var(--paper);
+}
+.poster-cover .poster-cover__heading p {
+  margin: 14px 0 0;
+  font: 400 clamp(.9rem, 1.15vw, 1.22rem)/1.23 Arial, Helvetica, sans-serif;
+  letter-spacing: -.035em;
+}
+.poster-cover__film {
+  position: absolute;
+  left: 0;
+  width: clamp(28px, 4.5vw, 85px);
+  top: 43%;
+  height: 57%;
+  background: #444 url("/luftbild-berlin.jpg") 28% 80% / auto 240% no-repeat;
+  filter: grayscale(1) contrast(1.35);
+  border-right: 1px solid #939390;
+}
+.poster-cover__edge, .poster-cover__folio {
+  position: absolute;
+  z-index: 2;
+  color: #393939;
+  font: 600 .65rem/1 ui-monospace, Menlo, monospace;
+  letter-spacing: .03em;
+}
+.poster-cover__edge {
+  top: 37%;
+  left: calc(clamp(28px, 4.5vw, 85px) + 10px);
+  height: 22%;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  text-align: center;
+}
+.poster-cover__folio { bottom: 13px; right: var(--inner); color: #e2e2e0; text-align: right; }
+.poster-cover__folio a { color: inherit; text-underline-offset: .15em; }
+.poster-plate {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  top: 0;
+  width: 75%;
+  height: 100%;
+  clip-path: inset(0 0 50%);
+  mask-image: linear-gradient(90deg, transparent 12%, rgb(0 0 0 / 18%) 43%, #000 70%);
+  transform: scale(1.48);
+  transform-origin: 64% top;
+}
+.poster-plate__photograph { filter: grayscale(1) contrast(1.35) brightness(.73); }
+.poster-plate__underlay {
+  stroke: #8d8d89;
+  stroke-width: .8;
+  opacity: .48;
+}
+.poster-plate__seams { fill: none; stroke: #c4c4bf; stroke-width: .85; }
+.poster-plate__site { stroke: white; fill: none; stroke-width: 1.8; }
+.poster-plate__site circle:first-child { fill: #202020; }
+.poster-plate__site circle:nth-child(2) { fill: white; }
+.poster-plate__site text, .poster-plate__scale text {
+  fill: #fff;
+  stroke: #222;
+  stroke-linejoin: round;
+  stroke-width: 2.8px;
+  paint-order: stroke;
+  font: 600 11px/1 Arial, Helvetica, sans-serif;
+}
+.poster-plate__scale path { stroke: #eee; stroke-width: 2; }
+.poster-cover__foot {
+  z-index: 3;
+  position: absolute;
+  left: calc(clamp(28px, 4.5vw, 85px) + var(--inner));
+  bottom: clamp(28px, 3vw, 48px);
+  color: white;
+}
+.poster-cover__foot p {
+  margin: 0 0 13px;
+  max-width: 32ch;
+  font: 400 clamp(.88rem, 1.1vw, 1.06rem)/1.34 Arial, Helvetica, sans-serif;
+}
+.poster-cover__foot a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 18px;
+  padding: 5px 0;
+  border-bottom: 1px solid #fff;
+  color: #fff;
+  text-decoration: none;
+  font: 700 .9rem/1.2 Arial, Helvetica, sans-serif;
+}
+.poster-cover__foot a:hover { border-bottom-width: 2px; }
+.poster-cover .poster-cover__foot a:focus-visible { outline: 2px solid white; outline-offset: 4px; }
+.poster-cover__foot a span { font-size: 1.2rem; }
+@media (min-width: 1600px) {
+  .poster-plate { width: 71%; }
+}
+@media (min-width: 651px) and (max-width: 920px) {
+  .poster-cover__heading { top: 32px; }
+  .poster-cover .poster-cover__heading h1 { font-size: 7.35vw; }
+  .poster-cover__foot p { max-width: 22ch; }
+  .poster-plate { width: 77%; }
+}
+@media (max-width: 650px) {
+  .poster-cover {
+    --inner: clamp(15px, 4vw, 26px);
+    height: clamp(438px, 103vw, 480px);
+    min-height: 27.375rem;
+    background: linear-gradient(to bottom, var(--paper) 0 61%, var(--carbon) 61% 100%);
+  }
+  .poster-cover__heading { top: 17px; }
+  .poster-cover .poster-cover__heading h1 { font-size: clamp(3.05rem, 13.2vw, 4.65rem); }
+  .poster-cover .poster-cover__heading p { font-size: .79rem; line-height: 1.16; margin-top: 6px; }
+  .poster-cover__film { width: 15px; top: 32%; height: 68%; }
+  .poster-cover__edge { font-size: .52rem; top: 34%; left: 21px; height: auto; }
+  .poster-plate {
+    width: 95%;
+    height: 66%;
+    top: 18%;
+    mask-image: linear-gradient(90deg, transparent 8%, #000 52%);
+    transform: scale(1.38);
+    transform-origin: center top;
+  }
+  .poster-cover__foot { left: 27px; right: 12px; bottom: 12px; }
+  .poster-cover__foot p { max-width: 38ch; margin-bottom: 0; font-size: .76rem; }
+  .poster-cover__foot p br { display: none; }
+  .poster-cover__foot a { min-height: 44px; margin-top: 1px; gap: 14px; font-size: .82rem; }
+  .poster-cover__folio { font-size: .6rem; bottom: 13px; right: 10px; max-width: 17ch; }
+}

@@ -1,0 +1,208 @@
+"use client";
+
+import { useRef, useState } from "react";
+import district from "../data.json";
+import walking from "../walking.json";
+import MapView from "./MapView";
+import { useTeaserScroll } from "./useTeaserScroll";
+import type { ReactNode } from "react";
+import "./atlas-ui.css";
+
+type Mode = "walk" | "air";
+type View = "sites" | "routes";
+type Walk = { mExact: number; fountain: string; originStreet: string };
+
+const number = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 0 });
+const walkById: Record<string, Walk> = walking.blocks;
+const blocks = district.blocks.map(block => ({ ...block, walk: walkById[block.id] }));
+const neighborhoods = [...new Set(blocks.map(block => block.name))].sort((a,b) => a.localeCompare(b,"de"));
+const blockOptions = neighborhoods.map(name => <optgroup key={name} label={name}>
+  {blocks.filter(block => block.name === name).map(block =>
+    <option key={block.id} value={block.id}>{block.walk.originStreet || name} · {block.id}</option>)}
+</optgroup>);
+const rankings = {
+  walk: blocks.slice().sort((a, b) => b.walk.mExact - a.walk.mExact),
+  air: blocks.slice().sort((a, b) => b.distance - a.distance),
+};
+const gaps = {
+  walk: blocks.filter(block => block.walk.mExact > 500).length,
+  air: blocks.filter(block => block.distance > 500).length,
+};
+const locations: Record<string, string> = {
+  Viktoriapark: "Hagelberger Straße / Großbeerenstraße",
+  "Stralauer Halbinsel": "Krachtstraße nahe Glasbläserallee",
+};
+const scenarios = walking.scenarios.map(site => {
+  const localGap = blocks.reduce((sum, block) =>
+    block.name === site.name && block.walk.mExact > 500 ? sum + block.pop : sum, 0);
+  return { ...site, localGap, localShare: localGap ? Math.round(100 * site.localGainResidents / localGap) : 0 };
+});
+const [districtLeader, districtRunnerUp] = [...scenarios].sort((a, b) => b.gainResidents - a.gainResidents);
+const [localLeader, localRunnerUp] = [...scenarios].sort((a, b) => b.localShare - a.localShare);
+const comparisonRows = [
+  ["Standort", "Modellschwelle_Fussweg_m", "Neu_erreichte_Menschen_Bezirk", "Davon_im_Planungsraum", "Menschen_im_Planungsraum_bisher_ueber_Schwelle", "Geschlossener_Anteil_Prozent_gerundet"],
+  ...scenarios.map(site => [site.name, walking.meta.thresholdM, site.gainResidents, site.localGainResidents, site.localGap, site.localShare]),
+];
+const comparisonCsv = comparisonRows.map(row => row.join(";")).join("\r\n");
+const comparisonHref = "data:text/csv;charset=utf-8," + encodeURIComponent("\uFEFF" + comparisonCsv + "\r\n");
+
+const sourceDescriptions = [
+  ["Trinkwasserbrunnen", "Berliner Wasserbetriebe mit Unterstützung des Landes Berlin. Abruf am 7. Dezember 2026.", "Datenlizenz Deutschland – Zero 2.0", "https://www.govdata.de/dl-de/zero-2-0"],
+  ["Einwohnerdichte 2025 (Umweltatlas)", "Amt für Statistik Berlin-Brandenburg. Meldestand 31. Dezember 2025.", "CC BY 3.0 DE", "https://creativecommons.org/licenses/by/3.0/de/"],
+  ["Lebensweltlich orientierte Räume", "Amt für Statistik Berlin-Brandenburg. Grenzen der Planungsräume vom 1. Januar 2021.", "CC BY 3.0 DE", "https://creativecommons.org/licenses/by/3.0/de/"],
+];
+function routeDistance(block: typeof blocks[number], mode: Mode) {
+  return mode === "walk" ? block.walk.mExact : block.distance;
+}
+
+export default function Atlas({ children }: { children: ReactNode }) {
+  const mapRegion = useRef<HTMLDivElement>(null);
+  useTeaserScroll(mapRegion);
+  const [mode, setMode] = useState<Mode>("walk");
+  const [view, setView] = useState<View>("sites");
+  const [scenarioIndex, setScenarioIndex] = useState(0);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const ranking = rankings[mode];
+  const selected = blocks.find(block => block.id === selectedId) ?? ranking[0];
+  const site = scenarios[scenarioIndex];
+  const distanceType = mode === "walk" ? "Fußweg" : "Luftlinie";
+
+  function chooseBlock(id: string) {
+    setSelectedId(id);
+    setView("routes");
+  }
+
+  return (
+    <main className="survey">
+      {children}
+
+      <section className="survey-sheet" aria-label="Karte und Auswahl">
+        <aside className="survey-margin" aria-label="Kartenauswertung">
+          <div className="survey-reading" aria-live="polite">
+            <span className="survey-count">{gaps[mode]}</span>
+            <p>von {blocks.length} bewohnten Blöcken liegen mehr als <strong>500 m {distanceType}</strong> vom nächsten Brunnen entfernt.</p>
+            <meter className="survey-proportion" min={0} max={blocks.length} value={gaps[mode]} aria-label="Anteil der Blöcke mit mehr als 500 Metern Entfernung">{gaps[mode]} von {blocks.length}</meter>
+          </div>
+          <div className="survey-inputs">
+            <fieldset className="survey-modes">
+              <legend>Entfernung messen</legend>
+              <div>{(["walk", "air"] as const).map(value => (
+                <button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)}>
+                  {value === "walk" ? "Fußweg" : "Luftlinie"}
+                </button>
+              ))}</div>
+            </fieldset>
+            <fieldset className="survey-views">
+              <legend>Karte untersuchen</legend>
+              <div>{(["sites", "routes"] as const).map(value => (
+                <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}>
+                  {value === "sites" ? "Neuer Brunnen" : "Längste Wege"}
+                </button>
+              ))}</div>
+            </fieldset>
+            {view === "sites" ? (
+              <fieldset className="survey-picks">
+                <legend>Standort anzeigen</legend>
+                <div>{scenarios.map((candidate, i) => (
+                  <button type="button" key={candidate.name} aria-pressed={scenarioIndex === i} onClick={() => setScenarioIndex(i)}>
+                    {candidate.name}
+                  </button>
+                ))}</div>
+              </fieldset>
+            ) : (
+              <div className="survey-selected">
+                <label htmlFor="block-choice">Wohnblock auswählen</label>
+                <select id="block-choice" value={selected.id} onChange={event => chooseBlock(event.target.value)}>{blockOptions}</select>
+                <div aria-live="polite" aria-atomic="true">
+                  <strong>{number.format(routeDistance(selected, mode))} m</strong>
+                  <p>{selected.walk.originStreet || selected.name} in {selected.name}. Nächster Brunnen am Standort {mode === "walk" ? selected.walk.fountain : selected.fountain}.</p>
+                </div>
+              </div>
+            )}
+          </div>
+        </aside>
+        <div className="survey-map" id="district-map" ref={mapRegion} tabIndex={-1} role="region" aria-label="Kartenausschnitt">
+          <MapView mode={mode} scenarioIndex={scenarioIndex} selectedBlockId={view === "routes" ? selected.id : null} onSelectBlock={chooseBlock} />
+        </div>
+      </section>
+
+      {view === "sites" ? (
+        <section className="survey-results" aria-labelledby="results-title">
+          <div className="survey-results-intro">
+            <h2 id="results-title">Ein Brunnen mehr</h2>
+            <p>So viele Menschen hätten mit einem zusätzlichen Brunnen erstmals höchstens 500 Meter Fußweg.</p>
+          </div>
+          <div className="survey-comparison">
+            <table>
+              <caption className="survey-sr">Modellvergleich der beiden Standorte anhand von Fußwegen</caption>
+              <thead><tr><td></td>{scenarios.map(candidate => <th scope="col" key={candidate.name}>{candidate.name}</th>)}</tr></thead>
+              <tbody>
+                <tr className="survey-gains"><th scope="row">Im ganzen Bezirk</th>{scenarios.map(candidate => <td key={candidate.name}>{number.format(candidate.gainResidents)}</td>)}</tr>
+                <tr><th scope="row">Davon im eigenen Gebiet</th>{scenarios.map(candidate => <td key={candidate.name}>{number.format(candidate.localGainResidents)}</td>)}</tr>
+                <tr><th scope="row">Anteil der bislang unterversorgten Menschen im Gebiet</th>{scenarios.map(candidate => <td key={candidate.name}>{candidate.localShare} %</td>)}</tr>
+              </tbody>
+            </table>
+            <p className="survey-verdict"><strong>{districtLeader.name} erreicht im Bezirk {number.format(districtLeader.gainResidents - districtRunnerUp.gainResidents)} Menschen mehr.</strong> Im Gebiet {localLeader.name} schließt ein neuer Brunnen {localLeader.localShare} % der bisherigen Versorgungslücke. Im Gebiet {localRunnerUp.name} sind es {localRunnerUp.localShare} %.</p>
+            <a className="survey-download" href={comparisonHref} download="brunnenwege-standortvergleich.csv">Standortvergleich als CSV laden</a>
+            <p className="survey-location" aria-live="polite"><strong>Standort auf der Karte</strong> {locations[site.name] ?? site.site}</p>
+          </div>
+        </section>
+      ) : (
+        <section className="survey-results" aria-labelledby="results-title">
+          <div className="survey-results-intro">
+            <h2 id="results-title">{mode === "walk" ? "Die längsten Wege" : "Die größten Abstände"}</h2>
+            <p>Die 15 Blöcke mit der größten Entfernung zum nächsten Brunnen. Wähle eine Zeile, um die Strecke auf der Karte zu sehen.</p>
+          </div>
+          <ol className="survey-ranks">
+            {ranking.slice(0, 15).map((block, i) => (
+              <li key={block.id}>
+                <button type="button" aria-pressed={block.id === selected.id} aria-controls="district-map" onClick={() => {
+                  chooseBlock(block.id);
+                  mapRegion.current?.focus({ preventScroll: true });
+                  mapRegion.current?.scrollIntoView({ block: "nearest" });
+                }}>
+                  <span className="survey-rank">{String(i + 1).padStart(2, "0")}</span>
+                  <span><strong>{block.walk.originStreet || block.name}</strong><small>{block.name} · Block {block.id.split(".").pop()}</small></span>
+                  <b>{number.format(routeDistance(block, mode))} m</b>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+      <footer className="survey-footer">
+        <details>
+          <summary>Daten und Berechnung</summary>
+          <div className="survey-notes">
+            <section>
+              <h2>Wie die Wege entstehen</h2>
+              <p>Für jeden der {blocks.length} bewohnten Blöcke und Teilblöcke liegt ein Startpunkt innerhalb der Fläche. Er vertritt alle dort gemeldeten Menschen. Für die Luftlinie zählt die direkte Entfernung zum nächstgelegenen berücksichtigten Brunnen, auch jenseits der Bezirksgrenze.</p>
+              <p>Für den Fußweg werden Blockpunkte und Brunnen mit dem begehbaren Wegenetz von OpenStreetMap verbunden. Der Dijkstra-Algorithmus sucht den kürzesten Weg. Die geschätzten Anschlussstücke an beiden Enden zählen mit.</p>
+              <p>Für jeden der beiden Planungsräume wurden alle begehbaren Netzknoten als mögliche Brunnenstandorte geprüft. Ausgewählt wurde der Punkt, an dem die meisten Menschen im Bezirk die Modellschwelle von {walking.meta.thresholdM} Metern erreichen würden. Gezählt wird, wer vorher darüber lag und mit dem neuen Brunnen höchstens {walking.meta.thresholdM} Meter zu Fuß hätte.</p>
+            </section>
+            <section className="survey-sources">
+              <h2>Quellen und Datenstände</h2>
+              <p><a href="https://daten.berlin.de/datensaetze/digitale-farbige-orthophotos-2025-dop20rgbi-wms-6529de5a">Berliner Luftbilder 2025</a><br />Geoportal Berlin, Senatsverwaltung für Stadtentwicklung, Bauen und Wohnen. Schwarzweißdarstellung eines Bildausschnitts, Datenlizenz Deutschland – Zero 2.0. Das Luftbild dient der Orientierung.</p>
+              {district.sources.map((source, i) => {
+                const [name, credit, license, licenseUrl] = sourceDescriptions[i];
+                return <p key={source.url}><a href={source.url}>{name}</a><br />{credit} <a href={licenseUrl}>{license}</a></p>;
+              })}
+              <p><a href={walking.meta.osmSource}>Wegenetz und Gewässer, Berlin-Auszug von Geofabrik</a><br />© OpenStreetMap-Mitwirkende, 6. Dezember 2026. <a href="https://www.openstreetmap.org/copyright">ODbL 1.0</a></p>
+              <p><a href="https://github.com/bpnace/brunnenwege">Quellcode (MIT)</a> · <a href="https://github.com/bpnace/brunnenwege/blob/main/DATENLIZENZEN.md">Aufbereitete Daten und ihre Lizenzen</a><br />Eigene Texte und Gestaltung: <a href="https://creativecommons.org/licenses/by/4.0/deed.de">CC BY 4.0</a>.</p>
+            </section>
+            <section>
+              <h2>Grenzen der Daten</h2>
+              <p>Die Bevölkerungsdaten beschreiben ganze Blöcke. Der Weg von einer einzelnen Haustür kann deshalb länger oder kürzer sein. Im verwendeten Brunnenauszug fehlen tagesaktuelle Betriebszeiten. Als außer Betrieb gekennzeichnete Brunnen wurden herausgefiltert. Die übliche Saison reicht von Mai bis Oktober.</p>
+              <p>Für eine genauere Karte wären zeitgestempelte, täglich aktualisierte Betriebs- und Störungsmeldungen pro Brunnen hilfreich. Kartierte öffentliche Eingänge mit Angaben zu Stufen und Zugänglichkeit würden die Startpunkte verbessern. Vor einem Bau bleiben Grundstück, Wasseranschluss und Genehmigung vor Ort zu prüfen.</p>
+            </section>
+            <section>
+              <h2>Werkzeuge und KI</h2>
+              <p>Python liest die Berliner Geodienste ein. Pyosmium verarbeitet den OpenStreetMap-Auszug, pyproj rechnet die Koordinaten in das metrische System ETRS89 / UTM 33N um. Die Webkarte verwendet Next.js, React und TypeScript.</p>
+              <p>OpenAI Codex unterstützte die Entwicklung der Auswertungsskripte, die Gestaltung und Programmierung der Karte, die deutschen Texte und die Softwaretests. Die Entfernungen und Einwohnerzahlen werden aus den verlinkten Daten berechnet.</p>
+            </section>
+          </div>
+        </details>
+      </footer>
+    </main>
+  );
+}
