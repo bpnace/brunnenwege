@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -16,6 +17,7 @@ const VIEW_WIDTH = 1000;
 const VIEW_HEIGHT = 700;
 const PADDING = 26;
 const MIN_VIEW_WIDTH = 140;
+const CANDIDATE_RADIUS = 14;
 const AERIAL_BBOX = { minX: 388000, maxX: 402000, minY: 5813000, maxY: 5822000 };
 
 // Each window reveals the same georeferenced image as the map is moved or zoomed.
@@ -127,6 +129,26 @@ function calloutFor(point: MapPoint, text: string, view: ViewBox, unit: number) 
   return { point, text, x, y, width, height, anchorX: x > px ? x : x + width, anchorY: y + height / 2 };
 }
 
+// Clip a route segment against the label rectangle, including a margin for the route casing.
+function crossesLabel(a: DOMPoint, b: DOMPoint, label: DOMRect) {
+  let first = 0;
+  let last = 1;
+  for (const [from, to, min, max] of [
+    [a.x, b.x, label.left - 6, label.right + 6],
+    [a.y, b.y, label.top - 6, label.bottom + 6],
+  ]) {
+    if (from === to) {
+      if (from < min || from > max) return false;
+      continue;
+    }
+    const t1 = (min - from) / (to - from);
+    const t2 = (max - from) / (to - from);
+    first = Math.max(first, Math.min(t1, t2));
+    last = Math.min(last, Math.max(t1, t2));
+  }
+  return first <= last;
+}
+
 function boundsFor(data: AtlasData): Bounds {
   const coordinates: MapPoint[] = [];
   const add = (point: MapPoint) => {
@@ -181,6 +203,13 @@ function clampView(next: ViewBox, base: ViewBox): ViewBox {
     width,
     height,
   };
+}
+
+function viewForSite([x, y]: MapPoint, current: ViewBox, base: ViewBox): ViewBox {
+  const markerFits = x - CANDIDATE_RADIUS >= current.x && x + CANDIDATE_RADIUS <= current.x + current.width
+    && y - CANDIDATE_RADIUS >= current.y && y + CANDIDATE_RADIUS <= current.y + current.height;
+  if (markerFits) return current;
+  return clampView({ ...current, x: x - current.width / 2, y: y - current.height / 2 }, base);
 }
 
 function viewForRoute(points: MapPoint[], base: ViewBox): ViewBox {
@@ -261,7 +290,10 @@ export default function MapView({
   const baseView = useBaseView();
   const routeKey = selectedBlockId ? `${mode}:${selectedBlockId}` : null;
   const [view, setView] = useState<ViewBox>(baseView);
-  const [previousRouteKey, setPreviousRouteKey] = useState<string | null>(null);
+  const [previousSelection, setPreviousSelection] = useState<{ routeKey: string | null; scenarioIndex: number }>({
+    routeKey: null,
+    scenarioIndex,
+  });
   const viewRef = useRef<ViewBox>(baseView);
   const zoomAnimation = useRef<{
     frame: number;
@@ -288,6 +320,7 @@ export default function MapView({
   const compact = viewport !== null && viewport.width < 520 && view.width > 600;
   const [aerialEnabled, setAerialEnabled] = useState(true);
   const scenario = scenarioFor(data, scenarioIndex);
+  const scenarioPoint = scenario ? project([scenario.x, scenario.y], bounds) : undefined;
   const blocksById = useMemo(() => new Map(data.blocks.map((block) => [block.id, block])), [data.blocks]);
   const selectedBlock = selectedBlockId ? blocksById.get(selectedBlockId) : undefined;
   const setMapView = useCallback((next: ViewBox) => {
@@ -305,7 +338,7 @@ export default function MapView({
   }, [view]);
   useEffect(() => {
     cancelZoomAnimation();
-  }, [cancelZoomAnimation, routeKey]);
+  }, [cancelZoomAnimation, routeKey, scenarioIndex]);
 
 
   const fountains = useMemo(() => {
@@ -333,9 +366,13 @@ export default function MapView({
   const routeView = useMemo(() => routePoints.length > 1
     ? viewForRoute(routePoints.map(point => project(point, bounds)), baseView)
     : baseView, [baseView, bounds, routePoints]);
-  if (routeKey !== previousRouteKey) {
-    setPreviousRouteKey(routeKey);
-    setView(routeView);
+  if (routeKey !== previousSelection.routeKey || scenarioIndex !== previousSelection.scenarioIndex) {
+    setPreviousSelection({ routeKey, scenarioIndex });
+    if (routeKey !== previousSelection.routeKey) {
+      setView(routeView);
+    } else if (routeKey === null && scenarioPoint) {
+      setView(viewForSite(scenarioPoint, view, baseView));
+    }
   }
 
   const animateView = useCallback((target: ViewBox) => {
@@ -502,9 +539,60 @@ export default function MapView({
   const scenarioIds = new Set(scenario?.ids ?? []);
   const scaleMeters = 500 * bounds.scale * pixelsPerUnit > 100 ? 100 : 500;
   const scalePixels = scaleMeters * bounds.scale * pixelsPerUnit;
-  const scenarioPoint = scenario ? project([scenario.x, scenario.y], bounds) : undefined;
   const scenarioCallout = scenarioPoint ? calloutFor(scenarioPoint, `+${formatPeople(scenario?.gainResidents)} Menschen`, view, unit) : undefined;
   const callout = selectedBlockId ? undefined : scenarioCallout;
+  useLayoutEffect(() => {
+    const svg = svgRef.current;
+    const matrix = svg?.getScreenCTM();
+    if (!svg || !matrix || !viewport) return;
+    const canvas = svg.parentElement!;
+    const frame = svg.getBoundingClientRect();
+    const obstacles = Array.from(canvas.querySelectorAll(
+      ".atlas-map__meter, .atlas-map__north, .atlas-map__callout rect, .atlas-map__candidate, " +
+      ".atlas-map__route-start, .atlas-map__route-destination, .atlas-map__water-label",
+    ), element => element.getBoundingClientRect());
+    const route = routePoints.map(point => new DOMPoint(...project(point, bounds)).matrixTransform(matrix));
+    const obstructed = (label: DOMRect) =>
+      obstacles.some(box => label.left < box.right + 3 && label.right > box.left - 3 &&
+        label.top < box.bottom + 3 && label.bottom > box.top - 3) ||
+      route.some((point, index) => index > 0 && crossesLabel(route[index - 1], point, label));
+
+    // getBBox ignores the label's own translation, so every resize or zoom starts at its true location.
+    const displaced = [];
+    for (const label of svg.querySelectorAll<SVGTextElement>(".atlas-map__place-label")) {
+      const { x, y, width, height } = label.getBBox();
+      const topLeft = new DOMPoint(x, y).matrixTransform(matrix);
+      const original = new DOMRect(topLeft.x, topLeft.y, width * matrix.a, height * matrix.d);
+      if (obstructed(original)) {
+        displaced.push({ label, original });
+      } else {
+        label.removeAttribute("transform");
+        label.removeAttribute("visibility");
+        obstacles.push(original);
+      }
+    }
+    for (const { label, original } of displaced) {
+      const step = original.height + 5;
+      const side = original.width / 2 + 6;
+      const wide = original.width / 2 + step;
+      const offsets = [
+        [0, -step], [0, step], [-side, 0], [side, 0], [-wide, 0], [wide, 0], [-side, -step], [side, -step],
+        [-side, step], [side, step], [0, -2 * step], [0, 2 * step],
+      ];
+      const offset = offsets.find(([dx, dy]) => {
+        const moved = new DOMRect(original.x + dx, original.y + dy, original.width, original.height);
+        if (moved.left < frame.left || moved.right > frame.right || moved.top < frame.top || moved.bottom > frame.bottom || obstructed(moved)) return false;
+        obstacles.push(moved);
+        return true;
+      });
+      if (offset === undefined) {
+        label.setAttribute("visibility", "hidden");
+      } else {
+        label.removeAttribute("visibility");
+        label.setAttribute("transform", `translate(${offset[0] / matrix.a} ${offset[1] / matrix.d})`);
+      }
+    }
+  }, [bounds, routePoints, scenario, view, viewport]);
   const aerialTopLeft = project([AERIAL_BBOX.minX, AERIAL_BBOX.maxY], bounds);
   const aerialBottomRight = project([AERIAL_BBOX.maxX, AERIAL_BBOX.minY], bounds);
   const aerialWidth = aerialBottomRight[0] - aerialTopLeft[0];
@@ -597,7 +685,7 @@ export default function MapView({
           {scenario && !selectedBlockId && (
             <g className="atlas-map__scenario" role="group" aria-label={`Neuer Standort ${scenario.name}`}>
               {data.blocks.filter((block) => scenarioIds.has(block.id)).map((block) => <path key={`benefit-${block.id}`} d={blockPaths.get(block.id)} fill="url(#atlas-benefit-hatch)" className="atlas-map__benefit" />)}
-              <circle cx={scenarioPoint?.[0]} cy={scenarioPoint?.[1]} r="14" className="atlas-map__candidate" />
+              <circle cx={scenarioPoint?.[0]} cy={scenarioPoint?.[1]} r={CANDIDATE_RADIUS} className="atlas-map__candidate" />
               <circle cx={scenarioPoint?.[0]} cy={scenarioPoint?.[1]} r="4" className="atlas-map__candidate-center" />
 
             </g>

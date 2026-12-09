@@ -4,6 +4,8 @@ import { useRef, useState } from "react";
 import district from "../data.json";
 import walking from "../walking.json";
 import MapView from "./MapView";
+import { csvDownload } from "./csv";
+import ScenarioWalks from "./ScenarioWalks";
 import { useTeaserScroll } from "./useTeaserScroll";
 import type { ReactNode } from "react";
 import "./atlas-ui.css";
@@ -43,9 +45,10 @@ const rankedBlockIds = {
   walk: rankings.walk.map(block => block.id),
   air: rankings.air.map(block => block.id),
 };
+const threshold = walking.meta.thresholdM;
 const gaps = {
-  walk: blocks.filter(block => block.walk.mExact > 500).length,
-  air: blocks.filter(block => block.distance > 500).length,
+  walk: blocks.filter(block => block.walk.mExact > threshold).length,
+  air: blocks.filter(block => block.distance > threshold).length,
 };
 const locations: Record<string, string> = {
   Viktoriapark: "Hagelberger Straße / Großbeerenstraße",
@@ -53,17 +56,22 @@ const locations: Record<string, string> = {
 };
 const scenarios = walking.scenarios.map(site => {
   const localGap = blocks.reduce((sum, block) =>
-    block.name === site.name && block.walk.mExact > 500 ? sum + block.pop : sum, 0);
+    block.name === site.name && block.walk.mExact > threshold ? sum + block.pop : sum, 0);
   return { ...site, localGap, localShare: localGap ? Math.round(100 * site.localGainResidents / localGap) : 0 };
 });
 const [districtLeader, districtRunnerUp] = [...scenarios].sort((a, b) => b.gainResidents - a.gainResidents);
 const [localLeader, localRunnerUp] = [...scenarios].sort((a, b) => b.localShare - a.localShare);
+const comparisonMetrics = [
+  { field: "gainResidents", label: "Neu erreicht im ganzen Bezirk" },
+  { field: "localGainResidents", label: "Davon im eigenen Gebiet" },
+  { field: "localGap", label: `Bisher mehr als ${threshold} m Fußweg im eigenen Gebiet` },
+  { field: "localShare", label: "Anteil der bisherigen Lücke, den der Brunnen schließt" },
+] as const;
 const comparisonRows = [
   ["Standort", "Modellschwelle_Fussweg_m", "Neu_erreichte_Menschen_Bezirk", "Davon_im_Planungsraum", "Menschen_im_Planungsraum_bisher_ueber_Schwelle", "Geschlossener_Anteil_Prozent_gerundet"],
   ...scenarios.map(site => [site.name, walking.meta.thresholdM, site.gainResidents, site.localGainResidents, site.localGap, site.localShare]),
 ];
-const comparisonCsv = comparisonRows.map(row => row.join(";")).join("\r\n");
-const comparisonHref = "data:text/csv;charset=utf-8," + encodeURIComponent("\uFEFF" + comparisonCsv + "\r\n");
+const comparisonHref = csvDownload(comparisonRows);
 
 const sourceDescriptions = [
   ["Trinkwasserbrunnen", "Berliner Wasserbetriebe mit Unterstützung des Landes Berlin. Abruf am 7. Dezember 2026.", "Datenlizenz Deutschland – Zero 2.0", "https://www.govdata.de/dl-de/zero-2-0"],
@@ -101,12 +109,12 @@ export default function Atlas({ children }: { children: ReactNode }) {
     <main className="survey">
       {children}
 
-      <section className="survey-sheet" aria-label="Karte und Auswahl">
+      <section className="survey-sheet" id="kartenanalyse" tabIndex={-1} aria-label="Karte und Auswahl">
         <aside className="survey-margin" aria-label="Kartenauswertung">
           <div className="survey-reading" aria-live="polite">
             <span className="survey-count">{gaps[mode]}</span>
-            <p>von {blocks.length} bewohnten Blöcken liegen mehr als <strong>500 m {distanceType}</strong> vom nächsten Brunnen entfernt.</p>
-            <meter className="survey-proportion" min={0} max={blocks.length} value={gaps[mode]} aria-label="Anteil der Blöcke mit mehr als 500 Metern Entfernung">{gaps[mode]} von {blocks.length}</meter>
+            <p>von {blocks.length} bewohnten Blöcken liegen im Modell mehr als <strong>{threshold} m {distanceType}</strong> vom nächsten Brunnen entfernt. {mode === "walk" ? `In Luftlinie sind es ${gaps.air}.` : `Zu Fuß sind es ${gaps.walk}.`}</p>
+            <meter className="survey-proportion" min={0} max={blocks.length} value={gaps[mode]} aria-label={`Anteil der Blöcke mit mehr als ${threshold} Metern Entfernung`}>{gaps[mode]} von {blocks.length}</meter>
           </div>
           <div className="survey-inputs">
             <fieldset className="survey-modes">
@@ -120,19 +128,21 @@ export default function Atlas({ children }: { children: ReactNode }) {
             <fieldset className="survey-views">
               <legend>Karte untersuchen</legend>
               <div>{(["sites", "routes"] as const).map(value => (
-                <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}>
+                <button key={value} type="button" aria-pressed={view === value} onClick={() => value === "routes" ? chooseBlock(selected.id) : setView(value)}>
                   {value === "sites" ? "Neuer Brunnen" : "Längste Wege"}
                 </button>
               ))}</div>
             </fieldset>
             {view === "sites" && (
-              <fieldset className="survey-picks">
+              <fieldset className="survey-picks" id="standortwahl" tabIndex={-1}>
                 <legend>Standort anzeigen</legend>
                 <div>{scenarios.map((candidate, i) => (
                   <button type="button" key={candidate.name} aria-pressed={scenarioIndex === i} onClick={() => setScenarioIndex(i)}>
                     {candidate.name}
                   </button>
                 ))}</div>
+                <p className="survey-location" aria-live="polite" aria-atomic="true">{locations[site.name] ?? site.site}<br /><strong>{number.format(site.gainResidents)} Menschen</strong> hätten im Bezirk neu einen Brunnen in höchstens {threshold} m Fußweg.</p>
+                <a className="survey-download" href="#standortvergleich">Standorte vergleichen</a>
               </fieldset>
             )}
           </div>
@@ -168,24 +178,30 @@ export default function Atlas({ children }: { children: ReactNode }) {
       </section>
 
       {view === "sites" ? (
-        <section className="survey-results" aria-labelledby="results-title">
+        <section className="survey-results" id="standortvergleich" tabIndex={-1} aria-labelledby="results-title">
           <div className="survey-results-intro">
-            <h2 id="results-title">Ein Brunnen mehr</h2>
-            <p>So viele Menschen hätten mit einem zusätzlichen Brunnen erstmals höchstens 500 Meter Fußweg.</p>
+            <h2 id="results-title">Viktoriapark oder Stralau?</h2>
+            <p>Verglichen wird je ein neuer Brunnen. Das Modell zählt die Menschen, deren Fußweg von mehr als {threshold} auf höchstens {threshold} Meter sinkt.</p>
           </div>
           <div className="survey-comparison">
+            <p className="survey-verdict"><strong>Ein Brunnen im Gebiet {districtLeader.name} würde bezirksweit {number.format(districtLeader.gainResidents - districtRunnerUp.gainResidents)} Menschen mehr erreichen als der Vorschlag im Gebiet {districtRunnerUp.name}.</strong> Im Gebiet {localLeader.name} würde ein Brunnen rund {localLeader.localShare} % der bisherigen Lücke schließen ({number.format(localLeader.localGainResidents)} von {number.format(localLeader.localGap)} Menschen). Im Gebiet {localRunnerUp.name} wären es rund {localRunnerUp.localShare} % ({number.format(localRunnerUp.localGainResidents)} von {number.format(localRunnerUp.localGap)}).</p>
             <table>
-              <caption className="survey-sr">Modellvergleich der beiden Standorte anhand von Fußwegen</caption>
-              <thead><tr><td></td>{scenarios.map(candidate => <th scope="col" key={candidate.name}>{candidate.name}</th>)}</tr></thead>
+              <caption className="survey-sr">Standortvergleich im Modell. Einwohnerzahlen und gerundete Anteile bei {threshold} Metern Fußweg.</caption>
+              <thead><tr><th scope="col"><span className="survey-sr">Kennzahl</span></th>{scenarios.map(candidate => <th scope="col" key={candidate.name}>{candidate.name}</th>)}</tr></thead>
               <tbody>
-                <tr className="survey-gains"><th scope="row">Im ganzen Bezirk</th>{scenarios.map(candidate => <td key={candidate.name}>{number.format(candidate.gainResidents)}</td>)}</tr>
-                <tr><th scope="row">Davon im eigenen Gebiet</th>{scenarios.map(candidate => <td key={candidate.name}>{number.format(candidate.localGainResidents)}</td>)}</tr>
-                <tr><th scope="row">Anteil der bislang unterversorgten Menschen im Gebiet</th>{scenarios.map(candidate => <td key={candidate.name}>{candidate.localShare} %</td>)}</tr>
+                {comparisonMetrics.map(({ field, label }) => <tr key={field} className={field === "gainResidents" ? "survey-gains" : undefined}>
+                  <th scope="row">{label}</th>
+                  {scenarios.map(candidate => <td key={candidate.name}>
+                    <span className="comparison-site-label" aria-hidden="true">{candidate.name}</span>
+                    <span className="comparison-value">{number.format(candidate[field])}{field === "localShare" && " %"}</span>
+                  </td>)}
+                </tr>)}
               </tbody>
             </table>
-            <p className="survey-verdict"><strong>{districtLeader.name} erreicht im Bezirk {number.format(districtLeader.gainResidents - districtRunnerUp.gainResidents)} Menschen mehr.</strong> Im Gebiet {localLeader.name} schließt ein neuer Brunnen {localLeader.localShare} % der bisherigen Versorgungslücke. Im Gebiet {localRunnerUp.name} sind es {localRunnerUp.localShare} %.</p>
+            <ScenarioWalks key={site.name} siteName={site.name} />
+            <p className="survey-location">Im Gebiet {site.name} wurden {number.format(site.searchCandidates)} Punkte im Fußwegenetz geprüft. {site.tieCount > 1 ? `${number.format(site.tieCount)} davon erreichen gleich viele Menschen und teilen sich den ersten Platz. Die Karte zeigt einen dieser Punkte.` : "Der markierte Punkt erreicht unter diesen Standorten die meisten Menschen im Bezirk."} Wasseranschluss und Zugänglichkeit vor Ort sind noch zu prüfen.</p>
             <a className="survey-download" href={comparisonHref} download="brunnenwege-standortvergleich.csv">Standortvergleich als CSV laden</a>
-            <p className="survey-location" aria-live="polite"><strong>Standort auf der Karte</strong> {locations[site.name] ?? site.site}</p>
+            <p><a className="survey-download" href="#standortwahl">Zurück zur Standortwahl</a></p>
           </div>
         </section>
       ) : (
@@ -229,7 +245,7 @@ export default function Atlas({ children }: { children: ReactNode }) {
                 return <p key={source.url}><a href={source.url}>{name}</a><br />{credit} <a href={licenseUrl}>{license}</a></p>;
               })}
               <p><a href={walking.meta.osmSource}>Wegenetz und Gewässer, Berlin-Auszug von Geofabrik</a><br />© OpenStreetMap-Mitwirkende, 6. Dezember 2026. <a href="https://www.openstreetmap.org/copyright">ODbL 1.0</a></p>
-              <p><a href="https://github.com/bpnace/brunnenwege">Quellcode (MIT)</a> · <a href="https://github.com/bpnace/brunnenwege/blob/main/DATENLIZENZEN.md">Aufbereitete Daten und ihre Lizenzen</a><br />Eigene Texte und Gestaltung: <a href="https://creativecommons.org/licenses/by/4.0/deed.de">CC BY 4.0</a>.</p>
+              <p><a href="https://github.com/bpnace/brunnenwege">Quellcode (MIT)</a> · <a href="https://github.com/bpnace/brunnenwege/blob/main/DATENLIZENZEN.md">Aufbereitete Daten und ihre Lizenzen</a><br />Eigene Texte und Gestaltung stehen unter <a href="https://creativecommons.org/licenses/by/4.0/deed.de">CC BY 4.0</a>.</p>
             </section>
             <section>
               <h2>Grenzen der Daten</h2>

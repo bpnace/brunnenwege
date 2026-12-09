@@ -1,0 +1,37 @@
+.scenario-walks {
+  margin-block: 1rem;
+  padding-block: .3rem;
+  border-block: 1px solid var(--hairline);
+  font-size: 1rem;
+}
+.scenario-walks summary {
+  padding-block: .7rem;
+  min-height: 44px;
+  font-weight: 700;
+}
+.scenario-walks p { max-width: 62ch; margin-block: .6rem; }
+.scenario-walks label { display: block; margin-top: 1rem; font-weight: 700; }
+.scenario-walks select {
+  display: block;
+  width: min(100%, 30rem);
+  min-height: 44px;
+  margin-block: .25rem 1rem;
+  padding-inline: .5rem;
+  font: inherit;
+  color: var(--ink);
+  background: white;
+  border: 1px solid #737373;
+}
+.scenario-walks__result dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  max-width: 34rem;
+  gap: .75rem 1.5rem;
+  margin-block: .7rem;
+}
+.scenario-walks__result dd {
+  margin: 0;
+  font: 800 2rem/1.1 var(--display);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

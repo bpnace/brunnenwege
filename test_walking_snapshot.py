@@ -39,3 +39,15 @@ class Wegeausgabe(unittest.TestCase):
             self.assertEqual(sum(b["pop"] for b in blocks if b["name"] == scenario["name"]), scenario["localGain"])
             for key in ids:
                 self.assertGreaterEqual(self.walking["blocks"][key]["m"], 500)
+
+    def test_szenariowege_decken_alle_neu_versorgten_bloecke_ab(self):
+        threshold = self.walking['meta']['thresholdM']
+        for site in self.walking['scenarios']:
+            after = site['newWalkMByBlock']
+            self.assertEqual(set(after), set(site['coveredBlockIds']))
+            for block_id, distance in after.items():
+                block = self.blocks[block_id]
+                direct = math.hypot(site['x'] - block['x'], site['y'] - block['y'])
+                self.assertGreaterEqual(distance + 0.02, direct)
+                self.assertLessEqual(distance, threshold)
+                self.assertGreater(self.walking['blocks'][block_id]['mExact'], threshold)

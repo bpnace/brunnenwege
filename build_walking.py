@@ -344,6 +344,7 @@ def scenario_candidates(
                 "longitude": round(lon, 6),
                 "latitude": round(lat, 6),
                 "candidateType": "accessible OSM pedestrian-network node; not a proposed parcel",
+                "osmNodeId": node,
                 "accessibleOnWalkableNetwork": True,
                 "snapDistanceM": 0.0,
                 "gainResidents": gain_pop,
@@ -372,6 +373,13 @@ def scenario_candidates(
 
     best, ties = choose("gainResidents")
     local_best, local_ties = choose("localGainResidents")
+    # The undirected graph gives the return distances from the selected site.
+    # Include the same block-to-network connector used for the coverage count.
+    from_site = truncated_distances(best["osmNodeId"], adjacency)
+    best["newWalkMByBlock"] = {
+        key: round(from_site[block_nodes[key][0]] + block_nodes[key][1], 3)
+        for key in best["coveredBlockIds"]
+    }
     best["tieCount"] = len(ties)
     best["tieGain"] = best["gainResidents"]
     best["tieRule"] = "Highest districtwide population gain; ties use local gain, block count and reverse alphabetical site label."

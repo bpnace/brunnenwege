@@ -37,10 +37,9 @@ export default function PosterCover() {
     <header className="poster-cover">
       <div className="poster-cover__film" aria-hidden="true" />
       <div className="poster-cover__heading">
-        <h1>Brunnenwege</h1>
+        <h1>Brunnen<wbr />wege</h1>
         <p>Trinkwasser zu Fuß in<br /><strong>Friedrichshain-Kreuzberg</strong></p>
       </div>
-      <span className="poster-cover__edge" aria-hidden="true">Berlin / ETRS89 · UTM 33N</span>
 
       <svg className="poster-plate" viewBox="-14 -12 865 564" role="img" aria-labelledby="poster-map-title poster-map-description">
         <title id="poster-map-title">Luftbildcollage von Friedrichshain-Kreuzberg</title>
@@ -101,14 +100,16 @@ export default function PosterCover() {
         </g>
       </svg>
 
-      <div className="poster-cover__foot">
-        <p>Wie weit ist der nächste Brunnen? <br />Wo würde ein neuer die meisten Menschen erreichen?</p>
-        <a href="#district-map">Zur interaktiven Karte <span aria-hidden="true">↓</span></a>
+      <div className="poster-cover__caption">
+        <div className="poster-cover__foot">
+          <p>Am Viktoriapark würde ein neuer Trinkbrunnen mehr Menschen erreichen. Auf Stralau würde er fast die ganze Versorgungslücke schließen.</p>
+          <a href="#kartenanalyse">Zur interaktiven Karte <span aria-hidden="true">↓</span></a>
+        </div>
+        <p className="poster-cover__folio">
+          Luftbild Berlin 2025<br />
+          <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap-Mitwirkende</a>
+        </p>
       </div>
-      <span className="poster-cover__folio">
-        Luftbild Berlin · 2025<br />
-        <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap-Mitwirkende</a>
-      </span>
     </header>
   );
 }

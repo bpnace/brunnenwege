@@ -8,9 +8,7 @@ Eine eigenständige Karte für Friedrichshain-Kreuzberg. Sie vergleicht Fußwege
 
 ## Stand
 
-Brunnenwege ist ein Prototyp für die Standortvorauswahl. Die Anwendung und der statische Export entsprechen Version 0.1.1. Die mitgelieferten Geodaten haben denselben Stand wie in Version 0.1.0.
-
-Version 0.1.1 hebt Fußwege deutlicher hervor, zeigt beim Wechsel die ganze Strecke und bietet eine direkte Navigation durch die Rangfolge.
+Version 0.1.2 zeigt, wo ein zusätzlicher Brunnen lange Fußwege verkürzen könnte. Der Standortvergleich nennt für beide Gebiete die Zahl der bislang unterversorgten Menschen. Für jeden neu erreichten Wohnblock lassen sich der bisherige und der modellierte neue Weg ansehen und als CSV herunterladen. Die berechneten Wege beginnen jeweils am selben Blockpunkt.
 
 ## Schnellstart
 
@@ -30,8 +28,9 @@ Unter http://127.0.0.1:8743/ liegen dann der statische Export, die Kartenebenen 
 
 - 485 bewohnte Blöcke und Teilblöcke sind im Wegenetz aufgelöst.
 - 296 Blockpunkte liegen mehr als 500 m Fußweg vom nächsten berücksichtigten Trinkbrunnen entfernt. Als Luftlinie sind es 161.
-- Der Kandidat Hagelberger Straße / Großbeerenstraße im Viktoriapark erreicht bezirksweit 7.205 Menschen neu innerhalb von 500 m Fußweg, davon 5.159 im Planungsraum.
-- Der Kandidat Krachtstraße nahe Glasbläserallee auf der Stralauer Halbinsel erreicht 4.520 Menschen neu, alle im Planungsraum. Das entspricht rund 99 % der dortigen lokalen Fußweglücke.
+- Der Kandidat Hagelberger Straße / Großbeerenstraße im Viktoriapark erreicht bezirksweit 7.205 Menschen neu innerhalb von 500 m Fußweg, davon 5.159 von bisher 10.912 unterversorgten Menschen im Planungsraum (47 %).
+- Der Kandidat Krachtstraße nahe Glasbläserallee auf der Stralauer Halbinsel erreicht 4.520 Menschen neu, alle im Planungsraum. Das sind 4.520 von bisher 4.569 unterversorgten Menschen im Planungsraum (99 %).
+- Für die 10 neu erreichten Wohnblöcke beim Viktoriapark und die 13 auf Stralau enthält `newWalkMByBlock` in `walking.json` die neuen Weglängen in Metern. `blocks[id].mExact` gibt den bisherigen Weg ab demselben Blockpunkt an.
 - Die drei längsten modellierten Wege betragen 1.459 m, 1.441 m und 1.425 m. Sie beginnen auf Stralau.
 
 Die Zahlen sind eine Modellrechnung. Ein Punkt vertritt die gemeldete Bevölkerung eines ganzen Blocks. Zugänge, Grundstücke, Wasseranschlüsse, Barrierefreiheit, temporäre Sperren und aktuelle Brunnenverfügbarkeit müssen vor Ort geprüft werden.

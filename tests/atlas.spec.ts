@@ -1,5 +1,42 @@
 import { expect, test } from "@playwright/test";
 
+test("Teasertext, Kartenlink und Bildnachweis bleiben bei größerer Schrift vollständig sichtbar", async ({ page }) => {
+  for (const width of [1440, 831, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    await page.addStyleTag({ content: "html { font-size: 200%; }" });
+    const layout = await page.locator(".poster-cover").evaluate(poster => {
+      const heading = poster.querySelector(".poster-cover__heading")!.getBoundingClientRect();
+      const caption = poster.querySelector(".poster-cover__caption")!.getBoundingClientRect();
+      const foot = poster.querySelector(".poster-cover__foot")!.getBoundingClientRect();
+      const credit = poster.querySelector(".poster-cover__folio")!.getBoundingClientRect();
+      const cover = poster.getBoundingClientRect();
+      return {
+        headingFits: heading.left >= cover.left && heading.right <= cover.right && heading.bottom <= caption.top,
+        textHasPadding: foot.top - caption.top >= 16 && foot.bottom <= caption.bottom - 16,
+        attributionFits: credit.left >= caption.left && credit.right <= caption.right && credit.bottom <= caption.bottom - 16,
+        noCollision: credit.top >= foot.bottom || credit.left >= foot.right,
+      };
+    });
+    expect(layout, `Teaser bei ${width} px`).toEqual({ headingFits: true, textHasPadding: true, attributionFits: true, noCollision: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `Seitenbreite bei ${width} px`).toBe(width);
+  }
+});
+
+test("Der Teaserlink führt mobil zu den Modusschaltern vor der Karte", async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const tabKey = browserName === "webkit" ? "Alt+Tab" : "Tab";
+  await page.keyboard.press(tabKey);
+  await expect(page.getByRole("link", { name: "Zur interaktiven Karte" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#kartenanalyse")).toBeFocused();
+  const walkingMode = page.getByRole("button", { name: "Fußweg", exact: true });
+  await expect(walkingMode).toBeInViewport();
+  await page.keyboard.press(tabKey);
+  await expect(walkingMode).toBeFocused();
+});
+
 test("Messart und Standort behalten ihre getrennte Bedeutung", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
