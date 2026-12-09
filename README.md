@@ -8,7 +8,9 @@ Eine eigenständige Karte für Friedrichshain-Kreuzberg. Sie vergleicht Fußwege
 
 ## Stand
 
-Version 0.1.2 zeigt, wo ein zusätzlicher Brunnen lange Fußwege verkürzen könnte. Der Standortvergleich nennt für beide Gebiete die Zahl der bislang unterversorgten Menschen. Für jeden neu erreichten Wohnblock lassen sich der bisherige und der modellierte neue Weg ansehen und als CSV herunterladen. Die berechneten Wege beginnen jeweils am selben Blockpunkt.
+In Version 0.1.3 lassen sich die 485 Wohnblöcke nach Startstraße und Gebiet durchsuchen. Jeder Treffer zeigt die Entfernung und den Zielbrunnen. Haben mehrere Blöcke im selben Gebiet denselben Straßennamen, unterscheidet die Karte sie zusätzlich durch die Lage ihrer Startpunkte. Gewählte Strecken lassen sich über die Browseradresse erneut öffnen.
+
+[Route auswählen](https://brunnenwege.vercel.app/#routenwahl) · [Die 15 längsten Wege](https://brunnenwege.vercel.app/#route-ranking) · [Standorte vergleichen](https://brunnenwege.vercel.app/#standortvergleich)
 
 ## Schnellstart
 

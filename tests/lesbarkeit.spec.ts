@@ -37,8 +37,8 @@ for (const width of [320, 390]) {
       expect(fitsOnOneLine, `Die Zahl ${value} muss vollständig in einer Zeile stehen`).toBe(true);
     }
 
-    await page.getByRole("button", { name: "Längste Wege", exact: true }).click();
-    const next = page.getByRole("button", { name: "Weiter zur nächsten Strecke" });
+    await page.getByRole("button", { name: "Route auswählen", exact: true }).click();
+    const next = page.getByRole("button", { name: "Nächster Rang" });
     await next.focus();
     await page.keyboard.press("Enter");
     await expect(next).toBeFocused();
@@ -79,7 +79,8 @@ test("Desktop-Tabelle hat eindeutige Spalten und der erste Wohnblock bleibt beim
     await expect(cell.locator(".comparison-value")).toHaveText(value);
   }
 
-  await page.getByRole("button", { name: "Längste Wege", exact: true }).click();
+  await page.getByRole("button", { name: "Route auswählen", exact: true }).click();
+  await page.getByText("Alle Wohnblöcke anzeigen", { exact: true }).click();
   const choice = page.getByRole("combobox", { name: "Wohnblock auswählen" });
   const initialBlock = await choice.inputValue();
   expect(initialBlock).toBeTruthy();

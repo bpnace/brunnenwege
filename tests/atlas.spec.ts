@@ -51,7 +51,7 @@ test("Messart und Standort behalten ihre getrennte Bedeutung", async ({ page }) 
   const csv = await page.getByRole("link", { name: "Standortvergleich als CSV laden" }).getAttribute("href");
   expect(decodeURIComponent(csv!)).toContain("Viktoriapark;500;7205;5159;10912;47");
 
-  await page.getByRole("button", { name: "Längste Wege", exact: true }).click();
+  await page.getByRole("button", { name: "Route auswählen", exact: true }).click();
   await page.getByRole("button", { name: "Fußweg", exact: true }).click();
   await page.locator(".survey-ranks button").first().click();
   await expect(page.locator(".survey-selected")).toContainText("1.459 m");
@@ -76,7 +76,7 @@ test("Kartenblöcke sind mit der Tastatur erreichbar und Zoom lässt sich zurüc
   await expect(map).toHaveAttribute("viewBox", initialView!);
   await blocks.first().focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: "Längste Wege", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Route auswählen", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(blocks.first()).toHaveClass(/is-selected/);
   await page.keyboard.press("Home");
   await expect(page.locator(".survey-selected")).toContainText("Rang 1 von 485");
@@ -88,11 +88,12 @@ test("Kartenblöcke sind mit der Tastatur erreichbar und Zoom lässt sich zurüc
 test("Streckenwechsel zeigt den ganzen Weg und hält die Rangfolge direkt an der Karte", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Längste Wege", exact: true }).click();
+  await page.getByRole("button", { name: "Route auswählen", exact: true }).click();
   const map = page.locator("svg.atlas-map__svg");
   const route = map.locator(".atlas-map__route");
-  const next = page.getByRole("button", { name: "Weiter zur nächsten Strecke" });
-  const previous = page.getByRole("button", { name: "Zurück zur vorherigen Strecke" });
+  const next = page.getByRole("button", { name: "Nächster Rang" });
+  const previous = page.getByRole("button", { name: "Voriger Rang" });
+  await page.getByText("Alle Wohnblöcke anzeigen", { exact: true }).click();
   const choice = page.getByRole("combobox", { name: "Wohnblock auswählen" });
   await expect(page.locator(".survey-selected")).toContainText("1.459 m");
   await expect(previous).toBeDisabled();
@@ -141,7 +142,7 @@ test("Ein senkrechter Wisch über der vergrößerten Route scrollt nur die Seite
   try {
     const page = await context.newPage();
     await page.goto("/");
-    await page.getByRole("button", { name: "Längste Wege", exact: true }).tap();
+    await page.getByRole("button", { name: "Route auswählen", exact: true }).tap();
     const map = page.locator("svg.atlas-map__svg");
     await map.scrollIntoViewIfNeeded();
     const box = (await map.boundingBox())!;
@@ -237,7 +238,8 @@ test("Karte lässt sich ohne Ziehen und ohne kleine Kartenflächen bedienen", as
   const start = await x();
   await page.getByRole("button", { name: "Kartenausschnitt nach Osten verschieben" }).click();
   expect(await x()).toBeGreaterThan(start);
-  await page.getByRole("button", { name: "Längste Wege", exact: true }).click();
+  await page.getByRole("button", { name: "Route auswählen", exact: true }).click();
+  await page.getByText("Alle Wohnblöcke anzeigen", { exact: true }).click();
   const choice = page.getByRole("combobox", { name: "Wohnblock auswählen" });
   await expect(choice.locator("option")).toHaveCount(485);
   const id = (await choice.selectOption({ index: 100 }))[0];

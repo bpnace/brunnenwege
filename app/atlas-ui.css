@@ -35,6 +35,7 @@
 .survey-proportion::-webkit-meter-optimum-value { background: var(--ink); }
 .survey-proportion::-moz-meter-bar { background: var(--ink); }
 .survey-inputs { display: grid; gap: 20px; margin-top: clamp(22px, 2.8vw, 46px); }
+.survey-margin--routes .survey-inputs { margin-top: 0; }
 .survey-inputs fieldset { min-width: 0; padding: 0; border: 0; }
 .survey-inputs legend {
   padding: 0; margin-bottom: 5px;
@@ -42,6 +43,8 @@
   font: 700 .9rem/1.35 Arial, sans-serif;
 }
 .survey-inputs fieldset > div { display: flex; flex-wrap: wrap; }
+.survey-inputs .survey-views > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.survey-views button { text-align: center; overflow-wrap: anywhere; }
 .survey-inputs button {
   min-height: 44px;
   padding: 7px 10px;
@@ -52,7 +55,7 @@
   font-weight: 600;
   text-align: left;
 }
-.survey-modes button + button, .survey-views button + button { margin-left: -1px; }
+.survey-modes button + button { margin-left: -1px; }
 .survey-modes button[aria-pressed=true], .survey-views button[aria-pressed=true] {
   border-color: var(--ink); color: white; background: var(--ink);
 }
@@ -90,7 +93,8 @@
 }
 .survey-route-endpoints { display: grid; gap: .25rem; min-width: 0; font-size: 1rem; overflow-wrap: anywhere; }
 .survey-route-endpoints b { font-weight: 700; }
-.survey-route-controls { display: grid; gap: 9px; min-width: 0; }
+.survey-route-change { display: inline-flex; align-items: center; min-height: 44px; width: fit-content; color: var(--ink); text-underline-offset: .2em; }
+.survey-route-controls { display: grid; gap: 1px; min-width: 0; }
 .survey-route-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .survey-route-steps button {
   display: inline-flex;
@@ -104,7 +108,7 @@
   background: white;
   font-size: 1rem;
   font-weight: 700;
-  white-space: nowrap;
+  white-space: normal;
 }
 .survey-route-steps button[aria-disabled=true] {
   border-color: var(--hairline);
@@ -112,19 +116,8 @@
   cursor: default;
 }
 .survey-route-steps button:not([aria-disabled=true]):hover { background: #f0f0f0; }
-.survey-route-controls label { display: block; font-size: 1rem; font-weight: 700; }
-.survey-route-controls select {
-  display: block;
-  width: 100%;
-  min-width: 0;
-  min-height: 44px;
-  margin-top: 3px;
-  border: 1px solid #737373;
-  background: white;
-  color: var(--ink);
-  font: inherit;
-}
-.survey-route-controls select:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+#routenwahl { min-width: 0; width: 100%; scroll-margin-top: 12px; }
+.survey-route-endpoints .survey-other-fountain { color: #484848; font-size: .9rem; }
 .survey-results {
   display: grid; grid-template-columns: var(--margin) minmax(0, 1fr);
   padding: 24px 0 32px;
@@ -168,7 +161,7 @@
 .survey-sources a { color: var(--ink); text-underline-offset: 3px; }
 .survey-sr { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0, 0, 0, 0); white-space:nowrap; border:0; }
 @container map-panel (min-width: 48rem) {
-  .survey-selected { grid-template-columns: minmax(0, 1fr) minmax(12rem, 16rem); align-items: center; }
+  .survey-selected { grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem); align-items: center; }
 }
 @media (max-width: 800px) {
   .survey { --margin: 185px; }

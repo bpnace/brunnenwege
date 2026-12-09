@@ -27,6 +27,7 @@ export interface AtlasFountain {
 export interface WalkingRecord {
   m?: number;
   mExact?: number;
+  originStreet?: string;
   fountain?: string;
   path?: MapPoint[];
 }
@@ -132,6 +133,7 @@ export function createAtlasData(
     Object.entries(walking.blocks ?? {}).map(([id, record]) => [id, {
       m: asNumber(record.m),
       mExact: asNumber(record.mExact),
+      originStreet: asString(record.originStreet),
       fountain: asString(record.fountain),
       path: asPoints(record.path),
     }]),

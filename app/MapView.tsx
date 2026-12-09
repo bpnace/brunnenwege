@@ -41,6 +41,7 @@ export interface MapViewProps {
   scenarioIndex: number;
   selectedBlockId: string | null;
   rankedBlockIds: readonly string[];
+  startPositions: ReadonlyMap<string, string>;
   onSelectBlock: (id: string) => void;
   data?: AtlasData;
 }
@@ -273,6 +274,7 @@ export default function MapView({
   scenarioIndex,
   selectedBlockId,
   rankedBlockIds,
+  startPositions,
   onSelectBlock,
   data = ATLAS_DATA,
 }: MapViewProps) {
@@ -603,7 +605,7 @@ export default function MapView({
       <div className="atlas-map__toolbar">
         {selectedRoute
           ? <button type="button" className="atlas-map__layer-toggle" onClick={showRoute}>Ganze Strecke</button>
-          : <span className="atlas-map__eyebrow">{mode === "walk" ? "Fußweg" : "Luftlinie"}</span>}
+          : <span className="atlas-map__eyebrow">{mode === "walk" ? "Fußweg" : "Luftlinie"} je Block</span>}
         <div className="atlas-map__controls" role="group" aria-label="Kartenansicht" title="Kartenzoom mit + und − oder mit Strg/⌘ und Scrollen">
           <button type="button" className={`atlas-map__layer-toggle${aerialEnabled ? " is-active" : ""}`} aria-pressed={aerialEnabled} onClick={() => setAerialEnabled((enabled) => !enabled)}>Luftbild</button>
           <button type="button" className="atlas-map__control" onClick={() => zoom(0.74)} aria-label="Karte vergrößern">+</button>
@@ -675,7 +677,7 @@ export default function MapView({
                   tabIndex={selected || (!selectedBlockId && index === 0) ? 0 : -1}
                   role="button"
                   aria-pressed={selected}
-                  aria-label={`${block.name}, Block ${block.id}, ${formatMeters(distance)} zum nächsten Brunnen`}
+                  aria-label={`${data.walking[block.id]?.originStreet || `Wohnblock ${block.id.split(".").pop()}`}, ${block.name}${startPositions.has(block.id) ? `, ${startPositions.get(block.id)}` : ""}, ${formatMeters(distance)} ${mode === "walk" ? "Fußweg" : "Luftlinie"} zum nächsten Brunnen`}
                   onClick={() => onBlockClick(block.id)}
                   onKeyDown={(event) => onBlockKeyDown(event, block.id)}
                 />

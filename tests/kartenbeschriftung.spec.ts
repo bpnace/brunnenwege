@@ -24,8 +24,8 @@ test("Mobil bleiben der Maßstab und die zweite Fußstrecke neben dem Ortsnamen 
   await expect(name).toBeVisible();
   await expect(scale).toBeVisible();
   await expect.poll(() => overlaps(name, scale)).toBe(false);
-  await page.getByRole("button", { name: "Längste Wege", exact: true }).click();
-  await page.getByRole("button", { name: "Weiter zur nächsten Strecke" }).click();
+  await page.getByRole("button", { name: "Route auswählen", exact: true }).click();
+  await page.getByRole("button", { name: "Nächster Rang" }).click();
   const peninsula = page.locator(".atlas-map__place-label", { hasText: "Stralauer Halbinsel" });
   await expect(peninsula).toBeVisible();
   const crossed = await peninsula.evaluate(label => {

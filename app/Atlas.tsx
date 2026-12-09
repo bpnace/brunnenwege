@@ -1,10 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import district from "../data.json";
 import walking from "../walking.json";
 import MapView from "./MapView";
 import { csvDownload } from "./csv";
+import { buildStartPositions } from "./route-starts";
+import RoutePicker from "./RoutePicker";
+import { readRouteLocation, writeRouteLocation } from "./route-location";
 import ScenarioWalks from "./ScenarioWalks";
 import { useTeaserScroll } from "./useTeaserScroll";
 import type { ReactNode } from "react";
@@ -17,26 +20,8 @@ type Walk = { mExact: number; fountain: string; originStreet: string };
 const number = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 0 });
 const walkById: Record<string, Walk> = walking.blocks;
 const blocks = district.blocks.map(block => ({ ...block, walk: walkById[block.id] }));
-const neighborhoods = [...new Set(blocks.map(block => block.name))].sort((a,b) => a.localeCompare(b,"de"));
-const blockOptions = neighborhoods.map(name => {
-  const groupedBlocks = blocks.filter(block => block.name === name);
-  const streetCounts = new Map<string, number>();
-  for (const { walk } of groupedBlocks) {
-    streetCounts.set(walk.originStreet, (streetCounts.get(walk.originStreet) ?? 0) + 1);
-  }
-  const streetPositions = new Map<string, number>();
-  return <optgroup key={name} label={name}>
-    {groupedBlocks.map(block => {
-      const { originStreet } = block.walk;
-      const code = block.id.split(".").pop();
-      const position = (streetPositions.get(originStreet) ?? 0) + 1;
-      streetPositions.set(originStreet, position);
-      const total = streetCounts.get(originStreet) ?? 1;
-      const label = originStreet ? `${originStreet}${total > 1 ? ` (${position}/${total})` : ""}` : `Block ${code}`;
-      return <option key={block.id} value={block.id} title={`Block ${code}`}>{label}</option>;
-    })}
-  </optgroup>;
-});
+const startPositions = buildStartPositions(blocks);
+const blockIds = new Set(blocks.map(block => block.id));
 const rankings = {
   walk: blocks.slice().sort((a, b) => b.walk.mExact - a.walk.mExact),
   air: blocks.slice().sort((a, b) => b.distance - a.distance),
@@ -95,9 +80,70 @@ export default function Atlas({ children }: { children: ReactNode }) {
   const site = scenarios[scenarioIndex];
   const distanceType = mode === "walk" ? "Fußweg" : "Luftlinie";
 
-  function chooseBlock(id: string) {
+  // The static export starts in the district overview. Restore a shared route after hydration.
+  useEffect(() => {
+    let pendingFrame = 0;
+    function restoreLocation() {
+      const url = new URL(window.location.href);
+      const restored = readRouteLocation(url, blockIds);
+      setView(restored.view);
+      setMode(restored.mode);
+      if (restored.view === "routes") {
+        setSelectedId(restored.blockId ?? rankings[restored.mode][0].id);
+      }
+      cancelAnimationFrame(pendingFrame);
+      if (["#routenwahl", "#route-ranking", "#district-map", "#standortvergleich", "#standortwahl"].includes(url.hash)) {
+        pendingFrame = requestAnimationFrame(() => {
+          const target = document.getElementById(url.hash.slice(1));
+          target?.focus({ preventScroll: true });
+          const section = document.getElementById("kartenanalyse");
+          // On wide screens the picker and the route are in adjacent columns.
+          const top = url.hash === "#routenwahl" && section && getComputedStyle(section).display === "grid" ? section : target;
+          top?.scrollIntoView({ block: "start", behavior: "instant" });
+        });
+      }
+    }
+    restoreLocation();
+    window.addEventListener("popstate", restoreLocation);
+    window.addEventListener("hashchange", restoreLocation);
+    return () => {
+      cancelAnimationFrame(pendingFrame);
+      window.removeEventListener("popstate", restoreLocation);
+      window.removeEventListener("hashchange", restoreLocation);
+    };
+  }, []);
+
+  function updateLocation(id: string | null, nextMode: Mode, hash: string, push: boolean) {
+    const url = new URL(window.location.href);
+    const next = writeRouteLocation(url, id, nextMode, hash);
+    if (next === url.pathname + url.search + url.hash) return;
+    if (push) window.history.pushState(null, "", next);
+    else window.history.replaceState(null, "", next);
+  }
+
+  function changeView(next: View) {
+    setView(next);
+    if (next === "routes") setSelectedId(selected.id);
+    updateLocation(next === "routes" ? selected.id : null, mode, next === "routes" ? "#routenwahl" : "#kartenanalyse", true);
+  }
+
+  function changeMode(next: Mode) {
+    setMode(next);
+    updateLocation(view === "routes" ? selected.id : null, next, view === "routes" ? "#district-map" : "#kartenanalyse", false);
+  }
+
+  function chooseBlock(id: string, push = false) {
     setSelectedId(id);
     setView("routes");
+    updateLocation(id, mode, "#district-map", push || view !== "routes");
+  }
+
+  function openBlock(id: string) {
+    chooseBlock(id, true);
+    requestAnimationFrame(() => {
+      mapRegion.current?.focus({ preventScroll: true });
+      mapRegion.current?.scrollIntoView({ block: "start" });
+    });
   }
 
   function browseRoutes(step: -1 | 1) {
@@ -110,17 +156,17 @@ export default function Atlas({ children }: { children: ReactNode }) {
       {children}
 
       <section className="survey-sheet" id="kartenanalyse" tabIndex={-1} aria-label="Karte und Auswahl">
-        <aside className="survey-margin" aria-label="Kartenauswertung">
-          <div className="survey-reading" aria-live="polite">
+        <aside className={view === "routes" ? "survey-margin survey-margin--routes" : "survey-margin"} aria-label="Kartenauswertung">
+          {view === "sites" && <div className="survey-reading" aria-live="polite">
             <span className="survey-count">{gaps[mode]}</span>
             <p>von {blocks.length} bewohnten Blöcken liegen im Modell mehr als <strong>{threshold} m {distanceType}</strong> vom nächsten Brunnen entfernt. {mode === "walk" ? `In Luftlinie sind es ${gaps.air}.` : `Zu Fuß sind es ${gaps.walk}.`}</p>
             <meter className="survey-proportion" min={0} max={blocks.length} value={gaps[mode]} aria-label={`Anteil der Blöcke mit mehr als ${threshold} Metern Entfernung`}>{gaps[mode]} von {blocks.length}</meter>
-          </div>
+          </div>}
           <div className="survey-inputs">
             <fieldset className="survey-modes">
               <legend>Entfernung messen</legend>
               <div>{(["walk", "air"] as const).map(value => (
-                <button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)}>
+                <button key={value} type="button" aria-pressed={mode === value} onClick={() => changeMode(value)}>
                   {value === "walk" ? "Fußweg" : "Luftlinie"}
                 </button>
               ))}</div>
@@ -128,11 +174,16 @@ export default function Atlas({ children }: { children: ReactNode }) {
             <fieldset className="survey-views">
               <legend>Karte untersuchen</legend>
               <div>{(["sites", "routes"] as const).map(value => (
-                <button key={value} type="button" aria-pressed={view === value} onClick={() => value === "routes" ? chooseBlock(selected.id) : setView(value)}>
-                  {value === "sites" ? "Neuer Brunnen" : "Längste Wege"}
+                <button key={value} type="button" aria-pressed={view === value} onClick={() => changeView(value)}>
+                  {value === "sites" ? "Neuer Brunnen" : "Route auswählen"}
                 </button>
               ))}</div>
             </fieldset>
+            {view === "routes" && (
+              <div id="routenwahl" tabIndex={-1} role="region" aria-label="Route auswählen">
+                <RoutePicker blocks={blocks} startPositions={startPositions} mode={mode} selectedId={selected.id} onChoose={(id, showOnMap) => showOnMap ? openBlock(id) : chooseBlock(id)} />
+              </div>
+            )}
             {view === "sites" && (
               <fieldset className="survey-picks" id="standortwahl" tabIndex={-1}>
                 <legend>Standort anzeigen</legend>
@@ -156,23 +207,21 @@ export default function Atlas({ children }: { children: ReactNode }) {
                   <strong>{number.format(routeDistance(selected, mode))} m</strong>
                 </div>
                 <div className="survey-route-endpoints">
-                  <p><b>Start</b> {selected.walk.originStreet ? `${selected.walk.originStreet} · ${selected.name}` : selected.name}</p>
+                  <p><b>Start</b> {selected.walk.originStreet ? `${selected.walk.originStreet} · ${selected.name}` : selected.name}{startPositions.has(selected.id) && ` · ${startPositions.get(selected.id)}`}</p>
                   <p><b>Brunnen</b> {mode === "walk" ? selected.walk.fountain : selected.fountain}</p>
+                  {selected.walk.fountain !== selected.fountain && <p className="survey-other-fountain">{mode === "walk" ? "In Luftlinie" : "Zu Fuß"} liegt ein anderer Brunnen näher.</p>}
                 </div>
               </div>
               <div className="survey-route-controls">
                 <div className="survey-route-steps" role="group" aria-label="Nach Entfernung sortierte Strecken">
-                  <button type="button" aria-label="Zurück zur vorherigen Strecke" aria-disabled={selectedIndex === 0} onClick={() => browseRoutes(-1)}><span aria-hidden="true">←</span> Zurück</button>
-                  <button type="button" aria-label="Weiter zur nächsten Strecke" aria-disabled={selectedIndex === ranking.length - 1} onClick={() => browseRoutes(1)}>Weiter <span aria-hidden="true">→</span></button>
+                  <button type="button" aria-disabled={selectedIndex === 0} onClick={() => browseRoutes(-1)}><span aria-hidden="true">←</span> Voriger Rang</button>
+                  <button type="button" aria-disabled={selectedIndex === ranking.length - 1} onClick={() => browseRoutes(1)}>Nächster Rang <span aria-hidden="true">→</span></button>
                 </div>
-                <div>
-                  <label htmlFor="block-choice">Wohnblock auswählen</label>
-                  <select id="block-choice" value={selected.id} onChange={event => chooseBlock(event.target.value)}>{blockOptions}</select>
-                </div>
+                <a className="survey-route-change" href="#routenwahl">Anderen Start wählen</a>
               </div>
             </div>
           )}
-          <MapView mode={mode} scenarioIndex={scenarioIndex} selectedBlockId={view === "routes" ? selected.id : null} rankedBlockIds={rankedBlockIds[mode]} onSelectBlock={chooseBlock} />
+          <MapView mode={mode} scenarioIndex={scenarioIndex} selectedBlockId={view === "routes" ? selected.id : null} rankedBlockIds={rankedBlockIds[mode]} startPositions={startPositions} onSelectBlock={chooseBlock} />
           {view === "routes" && <a className="survey-download" href="#route-ranking">{mode === "walk" ? "Zu den 15 längsten Wegen" : "Zu den 15 größten Abständen"}</a>}
         </div>
       </section>
@@ -208,18 +257,14 @@ export default function Atlas({ children }: { children: ReactNode }) {
         <section className="survey-results" id="route-ranking" tabIndex={-1} aria-labelledby="results-title">
           <div className="survey-results-intro">
             <h2 id="results-title">{mode === "walk" ? "Die längsten Wege" : "Die größten Abstände"}</h2>
-            <p>Die 15 Blöcke mit der größten Entfernung zum nächsten Brunnen. Wähle eine Zeile, um die Strecke auf der Karte zu sehen.</p>
+            <p>Bei {gaps[mode]} von {blocks.length} bewohnten Blöcken liegt der nächste Brunnen mehr als {threshold} m {distanceType} entfernt. Wähle einen der 15 am weitesten entfernten Blöcke, um die Strecke zu sehen.</p>
           </div>
           <ol className="survey-ranks">
             {ranking.slice(0, 15).map((block, i) => (
               <li key={block.id}>
-                <button type="button" aria-pressed={block.id === selected.id} aria-controls="district-map" onClick={() => {
-                  chooseBlock(block.id);
-                  mapRegion.current?.focus({ preventScroll: true });
-                  mapRegion.current?.scrollIntoView({ block: "start" });
-                }}>
+                <button type="button" aria-pressed={block.id === selected.id} aria-controls="district-map" onClick={() => openBlock(block.id)}>
                   <span className="survey-rank">{String(i + 1).padStart(2, "0")}</span>
-                  <span><strong>{block.walk.originStreet || block.name}</strong><small>{block.name} · Block {block.id.split(".").pop()}</small></span>
+                  <span><strong>{block.walk.originStreet || block.name}</strong><small>{block.name}{startPositions.has(block.id) && ` · ${startPositions.get(block.id)}`}</small></span>
                   <b>{number.format(routeDistance(block, mode))} m</b>
                 </button>
               </li>
@@ -235,6 +280,7 @@ export default function Atlas({ children }: { children: ReactNode }) {
               <h2>Wie die Wege entstehen</h2>
               <p>Für jeden der {blocks.length} bewohnten Blöcke und Teilblöcke liegt ein Startpunkt innerhalb der Fläche. Er vertritt alle dort gemeldeten Menschen. Für die Luftlinie zählt die direkte Entfernung zum nächstgelegenen berücksichtigten Brunnen, auch jenseits der Bezirksgrenze.</p>
               <p>Für den Fußweg werden Blockpunkte und Brunnen mit dem begehbaren Wegenetz von OpenStreetMap verbunden. Der Dijkstra-Algorithmus sucht den kürzesten Weg. Die geschätzten Anschlussstücke an beiden Enden zählen mit.</p>
+              <p>Tragen mehrere Startpunkte im selben Gebiet denselben Straßennamen, zählt die Karte sie nach ihrer Lage von Westen oder von Norden. Dafür verwendet sie die Koordinaten der Blockpunkte.</p>
               <p>Für jeden der beiden Planungsräume wurden alle begehbaren Netzknoten als mögliche Brunnenstandorte geprüft. Ausgewählt wurde der Punkt, an dem die meisten Menschen im Bezirk die Modellschwelle von {walking.meta.thresholdM} Metern erreichen würden. Gezählt wird, wer vorher darüber lag und mit dem neuen Brunnen höchstens {walking.meta.thresholdM} Meter zu Fuß hätte.</p>
             </section>
             <section className="survey-sources">
