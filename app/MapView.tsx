@@ -119,18 +119,6 @@ function formatPeople(value: number | undefined): string {
   return value.toLocaleString("de-DE");
 }
 
-function calloutFor(point: MapPoint, text: string, detail: string, view: ViewBox, unit: number) {
-  const [px, py] = point;
-  if (px < view.x || px > view.x + view.width || py < view.y || py > view.y + view.height) return;
-  const width = (Math.max(text.length * 8, detail.length * 6) + 16) * unit;
-  const height = 42 * unit;
-  const gap = 12 * unit;
-  const desiredX = px < view.x + view.width / 2 ? px + gap : px - width - gap;
-  const x = Math.max(view.x, Math.min(view.x + view.width - width, desiredX));
-  const y = Math.max(view.y, Math.min(view.y + view.height - height, py - height - gap));
-  return { point, text, detail, x, y, width, height, anchorX: x > px ? x : x + width, anchorY: y + height / 2 };
-}
-
 // Clip a route segment against the label rectangle, including a margin for the route casing.
 function crossesLabel(a: DOMPoint, b: DOMPoint, label: DOMRect) {
   let first = 0;
@@ -544,9 +532,7 @@ export default function MapView({
   const scenarioIds = new Set(scenario?.ids ?? []);
   const scaleMeters = 500 * bounds.scale * pixelsPerUnit > 100 ? 100 : 500;
   const scalePixels = scaleMeters * bounds.scale * pixelsPerUnit;
-  const callout = scenario && scenarioPoint && !selectedBlockId
-    ? calloutFor(scenarioPoint, `${formatPeople(scenario.gainResidents)} Menschen`, `neu in max. ${thresholdM} m Fußweg`, view, unit)
-    : undefined;
+  const proposedSite = selectedBlockId ? undefined : scenario;
   useLayoutEffect(() => {
     const svg = svgRef.current;
     const matrix = svg?.getScreenCTM();
@@ -554,7 +540,7 @@ export default function MapView({
     const canvas = svg.parentElement!;
     const frame = svg.getBoundingClientRect();
     const obstacles = Array.from(canvas.querySelectorAll(
-      ".atlas-map__meter, .atlas-map__north, .atlas-map__callout rect, .atlas-map__candidate, " +
+      ".atlas-map__meter, .atlas-map__north, .atlas-map__candidate, " +
       ".atlas-map__route-start, .atlas-map__route-destination, .atlas-map__water-label",
     ), element => element.getBoundingClientRect());
     const route = routePoints.map(point => new DOMPoint(...project(point, bounds)).matrixTransform(matrix));
@@ -731,14 +717,15 @@ export default function MapView({
               ? <circle cx={end[0]} cy={end[1]} r={2 * unit} className="atlas-map__route-combined" />
               : <circle cx={start[0]} cy={start[1]} r={5 * unit} className="atlas-map__route-start" />}
           </g>}
-          {callout && <g className="atlas-map__callout" pointerEvents="none">
-            <line x1={callout.point[0]} y1={callout.point[1]} x2={callout.anchorX} y2={callout.anchorY} />
-            <rect x={callout.x} y={callout.y} width={callout.width} height={callout.height} rx={2 * unit} />
-            <text x={callout.x + 8 * unit} y={callout.y + 16 * unit} style={{ fontSize: 14 * unit }}>{callout.text}</text>
-            <text x={callout.x + 8 * unit} y={callout.y + 32 * unit} className="atlas-map__callout-detail" style={{ fontSize: 12 * unit }}>{callout.detail}</text>
-          </g>}
         </svg>
       </div>
+      {proposedSite && (
+        <p className="atlas-map__site-reading">
+          <span>{proposedSite.name}</span>
+          <strong>{formatPeople(proposedSite.gainResidents)} Menschen</strong>
+          <span>hätten neu einen Trinkbrunnen in höchstens {thresholdM}&nbsp;m Fußweg.</span>
+        </p>
+      )}
       <div className="atlas-map__legend" role="group" aria-label="Kartenerklärung">
         {selectedRoute && <>
           <span><i className={`atlas-map__key atlas-map__key--route atlas-map__key--${mode}`} />{mode === "walk" ? "Fußweg" : "Luftlinie"}</span>
@@ -753,9 +740,17 @@ export default function MapView({
         <span><i className="atlas-map__swatch atlas-map__swatch--mid" />Über 500 bis 750 m</span>
         <span><i className="atlas-map__swatch atlas-map__swatch--far" />Mehr als 750 m</span>
         <span><i className="atlas-map__key atlas-map__key--fountain" />Bestehender Brunnen</span>
-        {scenario && !selectedBlockId && <span><i className="atlas-map__key atlas-map__key--candidate" />Vorgeschlagener Brunnen</span>}
-        {scenario && !selectedBlockId && <span><i className="atlas-map__key atlas-map__key--benefit" />Wohnblöcke mit neu höchstens {thresholdM} m Fußweg</span>}
+        {proposedSite && <span><i className="atlas-map__key atlas-map__key--candidate" />Vorgeschlagener Brunnen</span>}
+        {proposedSite && <span><i className="atlas-map__key atlas-map__key--benefit" />Blöcke, die neu in Reichweite liegen</span>}
         {aerialEnabled && <span><i className="atlas-map__key atlas-map__key--aerial" />Luftbildkacheln · Berlin 2025</span>}
+        {proposedSite && (
+          <p className="atlas-map__legend-note">
+            In den <strong>rot schraffierten Wohnblöcken</strong> sind es bisher mehr als {thresholdM}&nbsp;m zu Fuß zum nächsten Brunnen.
+            Mit dem vorgeschlagenen Brunnen wären es höchstens {thresholdM}&nbsp;m. Die Zahl summiert die Menschen in diesen Wohnblöcken im gesamten Bezirk.
+            Die Wege beginnen im Modell jeweils an einem Punkt pro Wohnblock.
+            {mode === "air" && " Die Graustufen zeigen die Luftlinie. Die Standortwirkung rechnet weiterhin mit Fußwegen."}
+          </p>
+        )}
       </div>
       <p className="atlas-map__attribution">
         Wege und Gewässer · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap-Mitwirkende</a>

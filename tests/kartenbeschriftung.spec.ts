@@ -6,16 +6,6 @@ async function overlaps(first: Locator, second: Locator) {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
-test("Das Ergebnis für Stralau lässt den Namen Wrangelkiez frei", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Stralauer Halbinsel", exact: true }).click();
-  const name = page.locator(".atlas-map__place-label", { hasText: "Wrangelkiez" });
-  const result = page.locator(".atlas-map__callout rect");
-  await expect(name).toBeVisible();
-  await expect.poll(() => overlaps(name, result)).toBe(false);
-});
-
 test("Mobil bleiben der Maßstab und die zweite Fußstrecke neben dem Ortsnamen frei", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
@@ -42,24 +32,28 @@ test("Mobil bleiben der Maßstab und die zweite Fußstrecke neben dem Ortsnamen 
   expect(crossed).toBe(false);
 });
 
-test("Die Standortzahl nennt ihren Fußwegbezug und passt auch in die schmale Karte", async ({ page }) => {
-  for (const width of [1440, 320]) {
-    await page.setViewportSize({ width, height: 900 });
+test("Die Standortzahl bleibt auch beim Zoomen außerhalb der Brunnenkarte", async ({ page }) => {
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
     await page.goto("/#kartenanalyse");
-    const callout = page.locator(".atlas-map__callout");
+    if (width === 320) await page.addStyleTag({ content: "html { font-size: 200%; }" });
+    const map = page.locator(".atlas-map__svg");
+    const summary = page.locator(".atlas-map__site-reading");
     for (const [site, count] of [["Viktoriapark", "7.205"], ["Stralauer Halbinsel", "4.520"]]) {
       await page.getByRole("button", { name: site, exact: true }).click();
-      await expect(callout).toContainText(`${count} Menschen`);
-      await expect(callout).toContainText("neu in max. 500 m Fußweg");
-      await expect.poll(() => callout.evaluate(node => {
-        const box = node.querySelector("rect")!.getBoundingClientRect();
-        const frame = node.closest("svg")!.getBoundingClientRect();
-        return box.left >= frame.left - 1 && box.right <= frame.right + 1 &&
-          [...node.querySelectorAll("text")].every(text => {
-            const line = text.getBoundingClientRect();
-            return line.left >= box.left && line.right <= box.right && line.top >= box.top && line.bottom <= box.bottom;
-          });
-      })).toBe(true);
+      await expect(summary).toBeVisible();
+      await expect(summary).toContainText(site);
+      await expect(summary).toContainText(`${count} Menschen`);
+      const before = await map.getAttribute("viewBox");
+      await page.getByRole("button", { name: "Karte vergrößern" }).click();
+      await expect(map).not.toHaveAttribute("viewBox", before!);
+      await expect(map.locator(".atlas-map__callout")).toHaveCount(0);
+      await expect.poll(() => overlaps(summary, map)).toBe(false);
     }
+    await page.getByRole("button", { name: "Kartenausschnitt zurücksetzen" }).click();
+    if (width === 1440) await expect(map.getByText("Wrangelkiez", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Luftlinie", exact: true }).click();
+    await expect(page.getByRole("group", { name: "Kartenerklärung" })).toContainText("Die Standortwirkung rechnet weiterhin mit Fußwegen.");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   }
 });
