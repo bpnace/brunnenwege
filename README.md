@@ -10,6 +10,8 @@ Eine eigenständige Karte für Friedrichshain-Kreuzberg. Sie vergleicht Fußwege
 
 In Version 0.1.3 lassen sich die 485 Wohnblöcke nach Startstraße und Gebiet durchsuchen. Jeder Treffer zeigt die Entfernung und den Zielbrunnen. Haben mehrere Blöcke im selben Gebiet denselben Straßennamen, unterscheidet die Karte sie zusätzlich durch die Lage ihrer Startpunkte. Gewählte Strecken lassen sich über die Browseradresse erneut öffnen.
 
+Version 0.1.4 hebt bestehende Brunnen als rote Punkte hervor und hellt das Luftbild auf. Beim vorgeschlagenen Standort erklärt das Kartenlabel die Zahl der Menschen, die im Modell neu einen Brunnen in höchstens 500 Metern Fußweg erreichen.
+
 [Route auswählen](https://brunnenwege.vercel.app/#routenwahl) · [Die 15 längsten Wege](https://brunnenwege.vercel.app/#route-ranking) · [Standorte vergleichen](https://brunnenwege.vercel.app/#standortvergleich)
 
 ## Schnellstart

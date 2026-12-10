@@ -221,7 +221,7 @@ export default function Atlas({ children }: { children: ReactNode }) {
               </div>
             </div>
           )}
-          <MapView mode={mode} scenarioIndex={scenarioIndex} selectedBlockId={view === "routes" ? selected.id : null} rankedBlockIds={rankedBlockIds[mode]} startPositions={startPositions} onSelectBlock={chooseBlock} />
+          <MapView mode={mode} scenarioIndex={scenarioIndex} selectedBlockId={view === "routes" ? selected.id : null} rankedBlockIds={rankedBlockIds[mode]} startPositions={startPositions} thresholdM={threshold} onSelectBlock={chooseBlock} />
           {view === "routes" && <a className="survey-download" href="#route-ranking">{mode === "walk" ? "Zu den 15 längsten Wegen" : "Zu den 15 größten Abständen"}</a>}
         </div>
       </section>

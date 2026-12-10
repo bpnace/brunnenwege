@@ -42,6 +42,7 @@ export interface MapViewProps {
   selectedBlockId: string | null;
   rankedBlockIds: readonly string[];
   startPositions: ReadonlyMap<string, string>;
+  thresholdM: number;
   onSelectBlock: (id: string) => void;
   data?: AtlasData;
 }
@@ -118,16 +119,16 @@ function formatPeople(value: number | undefined): string {
   return value.toLocaleString("de-DE");
 }
 
-function calloutFor(point: MapPoint, text: string, view: ViewBox, unit: number) {
+function calloutFor(point: MapPoint, text: string, detail: string, view: ViewBox, unit: number) {
   const [px, py] = point;
   if (px < view.x || px > view.x + view.width || py < view.y || py > view.y + view.height) return;
-  const width = (text.length * 7.6 + 16) * unit;
-  const height = 24 * unit;
+  const width = (Math.max(text.length * 8, detail.length * 6) + 16) * unit;
+  const height = 42 * unit;
   const gap = 12 * unit;
   const desiredX = px < view.x + view.width / 2 ? px + gap : px - width - gap;
   const x = Math.max(view.x, Math.min(view.x + view.width - width, desiredX));
   const y = Math.max(view.y, Math.min(view.y + view.height - height, py - height - gap));
-  return { point, text, x, y, width, height, anchorX: x > px ? x : x + width, anchorY: y + height / 2 };
+  return { point, text, detail, x, y, width, height, anchorX: x > px ? x : x + width, anchorY: y + height / 2 };
 }
 
 // Clip a route segment against the label rectangle, including a margin for the route casing.
@@ -206,9 +207,9 @@ function clampView(next: ViewBox, base: ViewBox): ViewBox {
   };
 }
 
-function viewForSite([x, y]: MapPoint, current: ViewBox, base: ViewBox): ViewBox {
-  const markerFits = x - CANDIDATE_RADIUS >= current.x && x + CANDIDATE_RADIUS <= current.x + current.width
-    && y - CANDIDATE_RADIUS >= current.y && y + CANDIDATE_RADIUS <= current.y + current.height;
+function viewForSite([x, y]: MapPoint, current: ViewBox, base: ViewBox, radius: number): ViewBox {
+  const markerFits = x - radius >= current.x && x + radius <= current.x + current.width
+    && y - radius >= current.y && y + radius <= current.y + current.height;
   if (markerFits) return current;
   return clampView({ ...current, x: x - current.width / 2, y: y - current.height / 2 }, base);
 }
@@ -275,6 +276,7 @@ export default function MapView({
   selectedBlockId,
   rankedBlockIds,
   startPositions,
+  thresholdM,
   onSelectBlock,
   data = ATLAS_DATA,
 }: MapViewProps) {
@@ -319,6 +321,7 @@ export default function MapView({
   }, []);
   const pixelsPerUnit = viewport ? Math.min(viewport.width / view.width, viewport.height / view.height) : 1;
   const unit = 1 / pixelsPerUnit;
+  const candidateRadius = Math.max(CANDIDATE_RADIUS, 9 * unit);
   const compact = viewport !== null && viewport.width < 520 && view.width > 600;
   const [aerialEnabled, setAerialEnabled] = useState(true);
   const scenario = scenarioFor(data, scenarioIndex);
@@ -373,7 +376,7 @@ export default function MapView({
     if (routeKey !== previousSelection.routeKey) {
       setView(routeView);
     } else if (routeKey === null && scenarioPoint) {
-      setView(viewForSite(scenarioPoint, view, baseView));
+      setView(viewForSite(scenarioPoint, view, baseView, candidateRadius));
     }
   }
 
@@ -541,8 +544,9 @@ export default function MapView({
   const scenarioIds = new Set(scenario?.ids ?? []);
   const scaleMeters = 500 * bounds.scale * pixelsPerUnit > 100 ? 100 : 500;
   const scalePixels = scaleMeters * bounds.scale * pixelsPerUnit;
-  const scenarioCallout = scenarioPoint ? calloutFor(scenarioPoint, `+${formatPeople(scenario?.gainResidents)} Menschen`, view, unit) : undefined;
-  const callout = selectedBlockId ? undefined : scenarioCallout;
+  const callout = scenario && scenarioPoint && !selectedBlockId
+    ? calloutFor(scenarioPoint, `${formatPeople(scenario.gainResidents)} Menschen`, `neu in max. ${thresholdM} m Fußweg`, view, unit)
+    : undefined;
   useLayoutEffect(() => {
     const svg = svgRef.current;
     const matrix = svg?.getScreenCTM();
@@ -630,7 +634,7 @@ export default function MapView({
           onPointerCancel={onPointerUp}
         >
           <title id="atlas-map-title">{`Trinkbrunnen und Fußweg-Lücken in ${data.district}`}</title>
-          <desc id="atlas-map-description">Blockflächen zeigen die Entfernung zum nächsten Brunnen. Bei einem gewählten Block markiert der Kreis den Start und das Quadrat den Brunnen. Durchgezogene Linien zeigen Fußwege, gestrichelte Linien die Luftlinie. Mit den Pfeiltasten wechselst du zwischen Blöcken nach Entfernung.</desc>
+          <desc id="atlas-map-description">Blockflächen zeigen die Entfernung zum nächsten Brunnen. Gefüllte Punkte zeigen bestehende Brunnen. Der große Ring mit Punkt markiert den vorgeschlagenen Brunnen. Bei einer gewählten Route markiert der offene Kreis den Start und das Quadrat den Brunnen. Durchgezogene Linien zeigen Fußwege, gestrichelte Linien die Luftlinie. Mit den Pfeiltasten wechselst du zwischen Blöcken nach Entfernung.</desc>
           <defs>
             <clipPath id="atlas-aerial-windows">
               {aerialWindows.map(cell => <rect key={cell.x + "/" + cell.y} {...cell} width={tileSize} height={tileSize} />)}
@@ -687,8 +691,8 @@ export default function MapView({
           {scenario && !selectedBlockId && (
             <g className="atlas-map__scenario" role="group" aria-label={`Neuer Standort ${scenario.name}`}>
               {data.blocks.filter((block) => scenarioIds.has(block.id)).map((block) => <path key={`benefit-${block.id}`} d={blockPaths.get(block.id)} fill="url(#atlas-benefit-hatch)" className="atlas-map__benefit" />)}
-              <circle cx={scenarioPoint?.[0]} cy={scenarioPoint?.[1]} r={CANDIDATE_RADIUS} className="atlas-map__candidate" />
-              <circle cx={scenarioPoint?.[0]} cy={scenarioPoint?.[1]} r="4" className="atlas-map__candidate-center" />
+              <circle cx={scenarioPoint?.[0]} cy={scenarioPoint?.[1]} r={candidateRadius} className="atlas-map__candidate" />
+              <circle cx={scenarioPoint?.[0]} cy={scenarioPoint?.[1]} r={3 * unit} className="atlas-map__candidate-center" />
 
             </g>
           )}
@@ -696,7 +700,7 @@ export default function MapView({
             {fountains.map((fountain) => {
               if (selectedRoute && fountain.id === selectedFountain?.id) return null;
               const [cx, cy] = project([fountain.x, fountain.y], bounds);
-              return <circle key={fountain.id} cx={cx} cy={cy} r={selectedRoute ? 4 * unit : 5} className="atlas-map__fountain"><title>{fountain.name}</title></circle>;
+              return <circle key={fountain.id} cx={cx} cy={cy} r={(selectedRoute ? 4 : 4.5) * unit} className="atlas-map__fountain"><title>{fountain.name}</title></circle>;
             })}
           </g>
           <g className="atlas-map__labels" role="group" aria-label="Ortsnamen">
@@ -730,7 +734,8 @@ export default function MapView({
           {callout && <g className="atlas-map__callout" pointerEvents="none">
             <line x1={callout.point[0]} y1={callout.point[1]} x2={callout.anchorX} y2={callout.anchorY} />
             <rect x={callout.x} y={callout.y} width={callout.width} height={callout.height} rx={2 * unit} />
-            <text x={callout.x + 8 * unit} y={callout.y + 16 * unit} style={{ fontSize: 13 * unit }}>{callout.text}</text>
+            <text x={callout.x + 8 * unit} y={callout.y + 16 * unit} style={{ fontSize: 14 * unit }}>{callout.text}</text>
+            <text x={callout.x + 8 * unit} y={callout.y + 32 * unit} className="atlas-map__callout-detail" style={{ fontSize: 12 * unit }}>{callout.detail}</text>
           </g>}
         </svg>
       </div>
@@ -748,8 +753,8 @@ export default function MapView({
         <span><i className="atlas-map__swatch atlas-map__swatch--mid" />Über 500 bis 750 m</span>
         <span><i className="atlas-map__swatch atlas-map__swatch--far" />Mehr als 750 m</span>
         <span><i className="atlas-map__key atlas-map__key--fountain" />Bestehender Brunnen</span>
-        {scenario && !selectedBlockId && <span><i className="atlas-map__key atlas-map__key--candidate" />{scenario.name}</span>}
-        {scenario && !selectedBlockId && <span><i className="atlas-map__key atlas-map__key--benefit" />Neu innerhalb von 500 m Fußweg</span>}
+        {scenario && !selectedBlockId && <span><i className="atlas-map__key atlas-map__key--candidate" />Vorgeschlagener Brunnen</span>}
+        {scenario && !selectedBlockId && <span><i className="atlas-map__key atlas-map__key--benefit" />Wohnblöcke mit neu höchstens {thresholdM} m Fußweg</span>}
         {aerialEnabled && <span><i className="atlas-map__key atlas-map__key--aerial" />Luftbildkacheln · Berlin 2025</span>}
       </div>
       <p className="atlas-map__attribution">

@@ -41,3 +41,25 @@ test("Mobil bleiben der Maßstab und die zweite Fußstrecke neben dem Ortsnamen 
   });
   expect(crossed).toBe(false);
 });
+
+test("Die Standortzahl nennt ihren Fußwegbezug und passt auch in die schmale Karte", async ({ page }) => {
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/#kartenanalyse");
+    const callout = page.locator(".atlas-map__callout");
+    for (const [site, count] of [["Viktoriapark", "7.205"], ["Stralauer Halbinsel", "4.520"]]) {
+      await page.getByRole("button", { name: site, exact: true }).click();
+      await expect(callout).toContainText(`${count} Menschen`);
+      await expect(callout).toContainText("neu in max. 500 m Fußweg");
+      await expect.poll(() => callout.evaluate(node => {
+        const box = node.querySelector("rect")!.getBoundingClientRect();
+        const frame = node.closest("svg")!.getBoundingClientRect();
+        return box.left >= frame.left - 1 && box.right <= frame.right + 1 &&
+          [...node.querySelectorAll("text")].every(text => {
+            const line = text.getBoundingClientRect();
+            return line.left >= box.left && line.right <= box.right && line.top >= box.top && line.bottom <= box.bottom;
+          });
+      })).toBe(true);
+    }
+  }
+});
