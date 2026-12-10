@@ -14,6 +14,8 @@ Version 0.1.4 hebt bestehende Brunnen als rote Punkte hervor und hellt das Luftb
 
 Version 0.1.5 zeigt den Standortgewinn unter der Karte. Die Legende erklärt die 500-Meter-Grenze und die Zählung der neu erreichten Bevölkerung.
 
+Version 0.1.6 unterscheidet bestehende Trinkbrunnen in gedecktem Rot vom kräftig roten Ring des vorgeschlagenen Standorts.
+
 [Route auswählen](https://brunnenwege.vercel.app/#routenwahl) · [Die 15 längsten Wege](https://brunnenwege.vercel.app/#route-ranking) · [Standorte vergleichen](https://brunnenwege.vercel.app/#standortvergleich)
 
 ## Schnellstart
